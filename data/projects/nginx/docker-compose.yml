@@ -1,0 +1,9 @@
+version: '3.8'
+services:
+  nginx-hello:
+    image: nginx:latest
+    ports:
+      - "80:80"
+
+    restart: unless-stopped
+  
