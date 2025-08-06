@@ -1,0 +1,144 @@
+import api from './index.js'
+
+// 总览 API
+export const getOverviewSummary = () => {
+  return api.get('/overview/summary')
+}
+
+// 容器 API
+export const getContainers = () => {
+  return api.get('/containers')
+}
+
+export const getContainer = (id) => {
+  return api.get(`/containers/${id}`)
+}
+
+export const createContainer = (data) => {
+  return api.post('/containers', data)
+}
+
+export const updateContainer = (id, data) => {
+  return api.post(`/containers/${id}`, data)
+}
+
+export const startContainer = (id) => {
+  return api.post(`/containers/${id}/start`)
+}
+
+export const stopContainer = (id, timeout = 10) => {
+  return api.post(`/containers/${id}/stop?timeout=${timeout}`)
+}
+
+export const restartContainer = (id, timeout = 10) => {
+  return api.post(`/containers/${id}/restart?timeout=${timeout}`)
+}
+
+export const deleteContainer = (id, force = false) => {
+  return api.delete(`/containers/${id}?force=${force}`)
+}
+
+export const getContainerLogs = (id, tail = 100, follow = false) => {
+  return api.get(`/containers/${id}/logs?tail=${tail}&follow=${follow}`)
+}
+
+export const getContainerStats = (id) => {
+  return api.get(`/containers/${id}/stats`)
+}
+
+// 镜像 API
+export const getImages = () => {
+  return api.get('/images')
+}
+
+export const pullImage = (data) => {
+  return api.post('/images/pull', data)
+}
+
+export const importImage = (data) => {
+  return api.post('/images/import', data)
+}
+
+export const exportImage = (data) => {
+  return api.post('/images/export', data)
+}
+
+export const deleteImage = (id, force = false) => {
+  return api.delete(`/images/${id}?force=${force}`)
+}
+
+export const updateImage = (id) => {
+  return api.post(`/images/${id}/update`)
+}
+
+// 项目 API
+export const getProjects = () => {
+  return api.get('/projects')
+}
+
+export const getProject = (name) => {
+  return api.get(`/projects/${name}`)
+}
+
+export const getProjectCompose = (name) => {
+  return api.get(`/projects/${name}/compose`)
+}
+
+export const createProject = (data) => {
+  return api.post('/projects', data)
+}
+
+export const startProject = (name) => {
+  return api.post(`/projects/${name}/up`)
+}
+
+export const stopProject = (name) => {
+  return api.post(`/projects/${name}/down`)
+}
+
+export const deleteProject = (name) => {
+  return api.delete(`/projects/${name}`)
+}
+
+// 网络 API
+export const getNetworks = () => {
+  return api.get('/networks')
+}
+
+export const createNetwork = (data) => {
+  return api.post('/networks', data)
+}
+
+export const deleteNetwork = (id) => {
+  return api.delete(`/networks/${id}`)
+}
+
+// 数据卷 API
+export const getVolumes = () => {
+  return api.get('/volumes')
+}
+
+export const createVolume = (data) => {
+  return api.post('/volumes', data)
+}
+
+export const deleteVolume = (name, force = false) => {
+  return api.delete(`/volumes/${name}?force=${force}`)
+}
+
+// 镜像源 API
+export const getRegistries = () => {
+  return api.get('/registries')
+}
+
+export const createRegistry = (data) => {
+  return api.post('/registries', data)
+}
+
+export const updateRegistry = (id, data) => {
+  return api.put(`/registries/${id}`, data)
+}
+
+export const deleteRegistry = (id) => {
+  return api.delete(`/registries/${id}`)
+}

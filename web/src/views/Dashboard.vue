@@ -1,0 +1,543 @@
+<template>
+  <div class="dashboard">
+    <!-- 状态卡片 -->
+    <el-row :gutter="20" class="status-cards">
+      <el-col :span="6">
+        <el-card class="status-card">
+          <div class="card-content">
+            <div class="card-icon status-icon">
+              <el-icon size="32" :color="getStatusColor(summary.status)">
+                <SuccessFilled v-if="summary.status === '良好'" />
+                <WarningFilled v-else-if="summary.status === '警告'" />
+                <CircleCloseFilled v-else />
+              </el-icon>
+            </div>
+            <div class="card-info">
+              <div class="card-title">系统状态</div>
+              <div class="card-value">{{ summary.status || '检查中' }}</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      
+      <el-col :span="6">
+        <el-card class="status-card">
+          <div class="card-content">
+            <div class="card-icon">
+              <el-icon size="32" color="#3498db"><FolderOpened /></el-icon>
+            </div>
+            <div class="card-info">
+              <div class="card-title">项目</div>
+              <div class="card-value">
+                {{ summary.projectsRunning || 0 }} / {{ summary.projectsTotal || 0 }}
+              </div>
+              <div class="card-desc">运行中 / 总数</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      
+      <el-col :span="6">
+        <el-card class="status-card">
+          <div class="card-content">
+            <div class="card-icon">
+              <el-icon size="32" color="#2ecc71"><Box /></el-icon>
+            </div>
+            <div class="card-info">
+              <div class="card-title">容器</div>
+              <div class="card-value">
+                {{ summary.containersRunning || 0 }} / {{ summary.containersTotal || 0 }}
+              </div>
+              <div class="card-desc">运行中 / 总数</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      
+      <el-col :span="6">
+        <el-card class="status-card">
+          <div class="card-content">
+            <div class="card-icon">
+              <el-icon size="32" color="#e67e22"><Files /></el-icon>
+            </div>
+            <div class="card-info">
+              <div class="card-title">镜像</div>
+              <div class="card-value">{{ summary.imagesTotal || 0 }}</div>
+              <div class="card-desc">{{ formatBytes(summary.imagesSize || 0) }}</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- 资源监控图表 -->
+    <el-row :gutter="20" style="margin-top: 20px;">
+      <el-col :span="24">
+        <el-card class="chart-card">
+          <template #header>
+            <div class="chart-header">
+              <span>资源监控</span>
+              <el-tabs v-model="activeTab" @tab-change="handleTabChange">
+                <el-tab-pane label="CPU" name="cpu"></el-tab-pane>
+                <el-tab-pane label="内存" name="memory"></el-tab-pane>
+                <el-tab-pane label="网络" name="network"></el-tab-pane>
+              </el-tabs>
+            </div>
+          </template>
+          
+          <div class="chart-container">
+            <v-chart
+              class="chart"
+              :option="chartOption"
+              :loading="chartLoading"
+              autoresize
+            />
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- 快速操作 -->
+    <el-row :gutter="20" style="margin-top: 20px;">
+      <el-col :span="12">
+        <el-card>
+          <template #header>
+            <span>最近的容器</span>
+          </template>
+          <div v-if="recentContainers.length === 0" class="empty-state">
+            <el-empty description="暂无容器" />
+          </div>
+          <div v-else>
+            <div
+              v-for="container in recentContainers"
+              :key="container.id"
+              class="container-item"
+            >
+              <div class="container-info">
+                <div class="container-name">{{ container.name }}</div>
+                <div class="container-status">
+                  <el-tag
+                    :type="container.state === 'running' ? 'success' : 'info'"
+                    size="small"
+                  >
+                    {{ container.state }}
+                  </el-tag>
+                </div>
+              </div>
+              <div class="container-actions">
+                <el-button
+                  v-if="container.state !== 'running'"
+                  type="success"
+                  size="small"
+                  @click="startContainer(container.id)"
+                >
+                  启动
+                </el-button>
+                <el-button
+                  v-else
+                  type="warning"
+                  size="small"
+                  @click="stopContainer(container.id)"
+                >
+                  停止
+                </el-button>
+              </div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      
+      <el-col :span="12">
+        <el-card>
+          <template #header>
+            <span>最近的项目</span>
+          </template>
+          <div v-if="recentProjects.length === 0" class="empty-state">
+            <el-empty description="暂无项目" />
+          </div>
+          <div v-else>
+            <div
+              v-for="project in recentProjects"
+              :key="project.name"
+              class="project-item"
+            >
+              <div class="project-info">
+                <div class="project-name">{{ project.name }}</div>
+                <div class="project-status">
+                  <el-tag
+                    :type="project.status === 'running' ? 'success' : 'info'"
+                    size="small"
+                  >
+                    {{ project.status }}
+                  </el-tag>
+                  <span class="project-containers">
+                    {{ project.runningCount }}/{{ project.containerCount }} 个容器
+                  </span>
+                </div>
+              </div>
+              <div class="project-actions">
+                <el-button
+                  v-if="project.status !== 'running'"
+                  type="success"
+                  size="small"
+                  @click="startProject(project.name)"
+                >
+                  启动
+                </el-button>
+                <el-button
+                  v-else
+                  type="warning"
+                  size="small"
+                  @click="stopProject(project.name)"
+                >
+                  停止
+                </el-button>
+              </div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { LineChart } from 'echarts/charts'
+import {
+  GridComponent,
+  TooltipComponent,
+  LegendComponent
+} from 'echarts/components'
+import VChart from 'vue-echarts'
+import { useDockerStore } from '../stores/docker.js'
+import { statsWebSocket } from '../utils/websocket.js'
+import { startContainer as apiStartContainer, stopContainer as apiStopContainer } from '../api/docker.js'
+import { startProject as apiStartProject, stopProject as apiStopProject } from '../api/docker.js'
+import { ElMessage } from 'element-plus'
+
+// 注册 ECharts 组件
+use([
+  CanvasRenderer,
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent
+])
+
+const dockerStore = useDockerStore()
+
+// 响应式数据
+const activeTab = ref('cpu')
+const chartLoading = ref(false)
+const chartData = ref({
+  cpu: [],
+  memory: [],
+  network: []
+})
+const timeLabels = ref([])
+
+// 计算属性
+const summary = computed(() => dockerStore.summary)
+
+const recentContainers = computed(() => {
+  return dockerStore.containers.slice(0, 5)
+})
+
+const recentProjects = computed(() => {
+  return dockerStore.projects.slice(0, 5)
+})
+
+const chartOption = computed(() => {
+  const data = chartData.value[activeTab.value] || []
+  const unit = activeTab.value === 'cpu' ? '%' : activeTab.value === 'memory' ? '%' : 'MB/s'
+  
+  return {
+    tooltip: {
+      trigger: 'axis',
+      formatter: function(params) {
+        const time = params[0].axisValue
+        const value = params[0].value
+        return `${time}<br/>${params[0].seriesName}: ${value}${unit}`
+      }
+    },
+    xAxis: {
+      type: 'category',
+      data: timeLabels.value,
+      boundaryGap: false
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: activeTab.value === 'network' ? undefined : 100,
+      axisLabel: {
+        formatter: `{value}${unit}`
+      }
+    },
+    series: [
+      {
+        name: activeTab.value === 'cpu' ? 'CPU 使用率' : 
+              activeTab.value === 'memory' ? '内存使用率' : '网络使用',
+        type: 'line',
+        data: data,
+        smooth: true,
+        areaStyle: {
+          opacity: 0.3
+        },
+        lineStyle: {
+          color: activeTab.value === 'cpu' ? '#3498db' : 
+                 activeTab.value === 'memory' ? '#2ecc71' : '#e67e22'
+        }
+      }
+    ],
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '3%',
+      containLabel: true
+    }
+  }
+})
+
+// 方法
+const getStatusColor = (status) => {
+  switch (status) {
+    case '良好': return '#2ecc71'
+    case '警告': return '#f39c12'
+    case '错误': return '#e74c3c'
+    default: return '#95a5a6'
+  }
+}
+
+const formatBytes = (bytes) => {
+  if (!bytes) return '0 B'
+  const k = 1024
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
+}
+
+const handleTabChange = (tabName) => {
+  activeTab.value = tabName
+}
+
+const startContainer = async (id) => {
+  try {
+    await apiStartContainer(id)
+    ElMessage.success('容器启动成功')
+    await dockerStore.fetchContainers()
+    await dockerStore.fetchSummary()
+  } catch (error) {
+    ElMessage.error('容器启动失败: ' + error.message)
+  }
+}
+
+const stopContainer = async (id) => {
+  try {
+    await apiStopContainer(id)
+    ElMessage.success('容器停止成功')
+    await dockerStore.fetchContainers()
+    await dockerStore.fetchSummary()
+  } catch (error) {
+    ElMessage.error('容器停止失败: ' + error.message)
+  }
+}
+
+const startProject = async (name) => {
+  try {
+    await apiStartProject(name)
+    ElMessage.success('项目启动成功')
+    await dockerStore.fetchProjects()
+    await dockerStore.fetchSummary()
+  } catch (error) {
+    ElMessage.error('项目启动失败: ' + error.message)
+  }
+}
+
+const stopProject = async (name) => {
+  try {
+    await apiStopProject(name)
+    ElMessage.success('项目停止成功')
+    await dockerStore.fetchProjects()
+    await dockerStore.fetchSummary()
+  } catch (error) {
+    ElMessage.error('项目停止失败: ' + error.message)
+  }
+}
+
+const connectWebSocket = () => {
+  statsWebSocket.connect('/api/v1/ws/stats')
+  
+  statsWebSocket.on('message', (data) => {
+    const now = new Date().toLocaleTimeString()
+    
+    // 更新时间标签
+    timeLabels.value.push(now)
+    if (timeLabels.value.length > 50) {
+      timeLabels.value.shift()
+    }
+    
+    // 更新图表数据
+    chartData.value.cpu.push(data.cpu || 0)
+    chartData.value.memory.push(data.memory || 0)
+    chartData.value.network.push(data.network || 0)
+    
+    // 保持数据长度一致
+    Object.keys(chartData.value).forEach(key => {
+      if (chartData.value[key].length > 50) {
+        chartData.value[key].shift()
+      }
+    })
+    
+    dockerStore.updateSystemStats(data)
+  })
+
+  statsWebSocket.on('error', (error) => {
+    console.error('Stats WebSocket error:', error)
+  })
+
+  statsWebSocket.on('close', () => {
+    console.log('Stats WebSocket disconnected')
+  })
+}
+
+// 生命周期
+onMounted(async () => {
+  // 加载初始数据
+  await dockerStore.refresh()
+  
+  // 连接 WebSocket
+  connectWebSocket()
+})
+
+onUnmounted(() => {
+  // 断开 WebSocket 连接
+  statsWebSocket.close()
+})
+</script>
+
+<style scoped>
+.dashboard {
+  padding: 0;
+}
+
+.status-cards {
+  margin-bottom: 20px;
+}
+
+.status-card {
+  height: 120px;
+}
+
+.card-content {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.card-icon {
+  margin-right: 16px;
+}
+
+.status-icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-info {
+  flex: 1;
+}
+
+.card-title {
+  font-size: 14px;
+  color: #909399;
+  margin-bottom: 4px;
+}
+
+.card-value {
+  font-size: 24px;
+  font-weight: bold;
+  color: #303133;
+  margin-bottom: 4px;
+}
+
+.card-desc {
+  font-size: 12px;
+  color: #c0c4cc;
+}
+
+.chart-card {
+  min-height: 400px;
+}
+
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.chart-container {
+  height: 320px;
+}
+
+.chart {
+  width: 100%;
+  height: 100%;
+}
+
+.container-item,
+.project-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.container-item:last-child,
+.project-item:last-child {
+  border-bottom: none;
+}
+
+.container-name,
+.project-name {
+  font-weight: 500;
+  color: #303133;
+  margin-bottom: 4px;
+}
+
+.container-status,
+.project-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #909399;
+}
+
+.project-containers {
+  margin-left: 8px;
+}
+
+.empty-state {
+  padding: 20px;
+  text-align: center;
+}
+
+.el-tabs {
+  margin-left: auto;
+}
+
+.el-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+
+.el-tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+</style>
