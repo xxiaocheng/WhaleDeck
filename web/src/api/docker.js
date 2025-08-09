@@ -73,31 +73,31 @@ export const updateImage = (id) => {
 
 // 项目 API
 export const getProjects = () => {
-  return api.get('/projects')
+  return api.get('/composes')
 }
 
 export const getProject = (name) => {
-  return api.get(`/projects/${name}`)
+  return api.get(`/composes/${name}`)
 }
 
 export const getProjectCompose = (name) => {
-  return api.get(`/projects/${name}/compose`)
+  return api.get(`/composes/${name}/compose`)
 }
 
 export const createProject = (data) => {
-  return api.post('/projects', data)
+  return api.post('/composes', data)
 }
 
 export const startProject = (name) => {
-  return api.post(`/projects/${name}/up`)
+  return api.post(`/composes/${name}/up`)
 }
 
 export const stopProject = (name) => {
-  return api.post(`/projects/${name}/down`)
+  return api.post(`/composes/${name}/down`)
 }
 
 export const deleteProject = (name) => {
-  return api.delete(`/projects/${name}`)
+  return api.delete(`/composes/${name}`)
 }
 
 // 网络 API

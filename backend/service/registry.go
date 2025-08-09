@@ -1,4 +1,4 @@
-package handler
+package service
 
 import (
 	"crypto/aes"
@@ -6,76 +6,53 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
-	"github.com/gin-gonic/gin"
+	"whale-deck/backend/model"
+
 	"golang.org/x/crypto/bcrypt"
 )
-
-type Registry struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	URL       string    `json:"url"`
-	Username  string    `json:"username"`
-	Password  string    `json:"password,omitempty"` // 在返回时不包含密码
-	IsDefault bool      `json:"isDefault"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
-}
-
-type CreateRegistryRequest struct {
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	IsDefault bool   `json:"isDefault"`
-}
-
-type UpdateRegistryRequest struct {
-	Name      string `json:"name,omitempty"`
-	URL       string `json:"url,omitempty"`
-	Username  string `json:"username,omitempty"`
-	Password  string `json:"password,omitempty"`
-	IsDefault *bool  `json:"isDefault,omitempty"`
-}
 
 const (
 	registriesFile = "/tmp/whale-deck/registries.json"
 	encryptionKey  = "whale-deck-secret-key-32-bytes!!" // 实际应用中应该从环境变量获取
 )
 
-func (h *Handler) ListRegistries(c *gin.Context) {
-	registries, err := h.loadRegistries()
+// RegistryService 镜像源服务
+type RegistryService struct{}
+
+// NewRegistryService 创建新的镜像源服务实例
+func NewRegistryService() *RegistryService {
+	return &RegistryService{}
+}
+
+// ListRegistries 获取镜像源列表
+func (s *RegistryService) ListRegistries() ([]model.Registry, error) {
+	registries, err := s.loadRegistries()
 	if err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to load registries")
-		return
+		return nil, err
 	}
 
 	// 移除密码字段
-	var result []Registry
+	var result []model.Registry
 	for _, registry := range registries {
 		registry.Password = "" // 不返回密码
 		result = append(result, registry)
 	}
 
-	h.Success(c, result)
+	return result, nil
 }
 
-func (h *Handler) CreateRegistry(c *gin.Context) {
-	var req CreateRegistryRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.Error(c, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	registries, err := h.loadRegistries()
+// CreateRegistry 创建镜像源
+func (s *RegistryService) CreateRegistry(req model.CreateRegistryRequest) (model.Registry, error) {
+	registries, err := s.loadRegistries()
 	if err != nil {
-		registries = []Registry{}
+		registries = []model.Registry{}
 	}
 
 	// 如果设置为默认，取消其他默认设置
@@ -86,14 +63,13 @@ func (h *Handler) CreateRegistry(c *gin.Context) {
 	}
 
 	// 加密密码
-	encryptedPassword, err := h.encryptPassword(req.Password)
+	encryptedPassword, err := s.encryptPassword(req.Password)
 	if err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to encrypt password")
-		return
+		return model.Registry{}, err
 	}
 
 	// 创建新的镜像源
-	newRegistry := Registry{
+	newRegistry := model.Registry{
 		ID:        strconv.FormatInt(time.Now().UnixNano(), 10),
 		Name:      req.Name,
 		URL:       req.URL,
@@ -106,29 +82,20 @@ func (h *Handler) CreateRegistry(c *gin.Context) {
 
 	registries = append(registries, newRegistry)
 
-	if err := h.saveRegistries(registries); err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to save registry")
-		return
+	if err := s.saveRegistries(registries); err != nil {
+		return model.Registry{}, err
 	}
 
 	// 返回时不包含密码
 	newRegistry.Password = ""
-	h.Success(c, newRegistry)
+	return newRegistry, nil
 }
 
-func (h *Handler) UpdateRegistry(c *gin.Context) {
-	registryID := c.Param("id")
-
-	var req UpdateRegistryRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.Error(c, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	registries, err := h.loadRegistries()
+// UpdateRegistry 更新镜像源
+func (s *RegistryService) UpdateRegistry(registryID string, req model.UpdateRegistryRequest) (model.Registry, error) {
+	registries, err := s.loadRegistries()
 	if err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to load registries")
-		return
+		return model.Registry{}, err
 	}
 
 	// 查找要更新的镜像源
@@ -141,8 +108,7 @@ func (h *Handler) UpdateRegistry(c *gin.Context) {
 	}
 
 	if foundIndex == -1 {
-		h.Error(c, http.StatusNotFound, "Registry not found")
-		return
+		return model.Registry{}, fmt.Errorf("registry not found")
 	}
 
 	// 如果设置为默认，取消其他默认设置
@@ -164,10 +130,9 @@ func (h *Handler) UpdateRegistry(c *gin.Context) {
 		registry.Username = req.Username
 	}
 	if req.Password != "" {
-		encryptedPassword, err := h.encryptPassword(req.Password)
+		encryptedPassword, err := s.encryptPassword(req.Password)
 		if err != nil {
-			h.Error(c, http.StatusInternalServerError, "Failed to encrypt password")
-			return
+			return model.Registry{}, err
 		}
 		registry.Password = encryptedPassword
 	}
@@ -176,27 +141,24 @@ func (h *Handler) UpdateRegistry(c *gin.Context) {
 	}
 	registry.Updated = time.Now()
 
-	if err := h.saveRegistries(registries); err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to update registry")
-		return
+	if err := s.saveRegistries(registries); err != nil {
+		return model.Registry{}, err
 	}
 
 	// 返回时不包含密码
 	registry.Password = ""
-	h.Success(c, *registry)
+	return *registry, nil
 }
 
-func (h *Handler) DeleteRegistry(c *gin.Context) {
-	registryID := c.Param("id")
-
-	registries, err := h.loadRegistries()
+// DeleteRegistry 删除镜像源
+func (s *RegistryService) DeleteRegistry(registryID string) error {
+	registries, err := s.loadRegistries()
 	if err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to load registries")
-		return
+		return err
 	}
 
 	// 查找并删除镜像源
-	var newRegistries []Registry
+	var newRegistries []model.Registry
 	var found bool
 	for _, registry := range registries {
 		if registry.ID != registryID {
@@ -207,25 +169,20 @@ func (h *Handler) DeleteRegistry(c *gin.Context) {
 	}
 
 	if !found {
-		h.Error(c, http.StatusNotFound, "Registry not found")
-		return
+		return fmt.Errorf("registry not found")
 	}
 
-	if err := h.saveRegistries(newRegistries); err != nil {
-		h.Error(c, http.StatusInternalServerError, "Failed to delete registry")
-		return
-	}
-
-	h.Success(c, gin.H{"message": "Registry deleted successfully"})
+	return s.saveRegistries(newRegistries)
 }
 
-func (h *Handler) loadRegistries() ([]Registry, error) {
+// loadRegistries 加载镜像源列表
+func (s *RegistryService) loadRegistries() ([]model.Registry, error) {
 	// 确保目录存在
 	os.MkdirAll(filepath.Dir(registriesFile), 0755)
 
 	// 如果文件不存在，返回默认的 Docker Hub 配置
 	if _, err := os.Stat(registriesFile); os.IsNotExist(err) {
-		defaultRegistries := []Registry{
+		defaultRegistries := []model.Registry{
 			{
 				ID:        "1",
 				Name:      "Docker Hub",
@@ -237,7 +194,7 @@ func (h *Handler) loadRegistries() ([]Registry, error) {
 				Updated:   time.Now(),
 			},
 		}
-		h.saveRegistries(defaultRegistries)
+		s.saveRegistries(defaultRegistries)
 		return defaultRegistries, nil
 	}
 
@@ -246,7 +203,7 @@ func (h *Handler) loadRegistries() ([]Registry, error) {
 		return nil, err
 	}
 
-	var registries []Registry
+	var registries []model.Registry
 	if err := json.Unmarshal(data, &registries); err != nil {
 		return nil, err
 	}
@@ -254,7 +211,8 @@ func (h *Handler) loadRegistries() ([]Registry, error) {
 	return registries, nil
 }
 
-func (h *Handler) saveRegistries(registries []Registry) error {
+// saveRegistries 保存镜像源列表
+func (s *RegistryService) saveRegistries(registries []model.Registry) error {
 	// 确保目录存在
 	os.MkdirAll(filepath.Dir(registriesFile), 0755)
 
@@ -266,7 +224,8 @@ func (h *Handler) saveRegistries(registries []Registry) error {
 	return os.WriteFile(registriesFile, data, 0644)
 }
 
-func (h *Handler) encryptPassword(password string) (string, error) {
+// encryptPassword 加密密码
+func (s *RegistryService) encryptPassword(password string) (string, error) {
 	// 使用 bcrypt 进行简单的哈希（实际项目中可能需要更复杂的加密）
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -293,7 +252,8 @@ func (h *Handler) encryptPassword(password string) (string, error) {
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
-func (h *Handler) decryptPassword(encryptedPassword string) (string, error) {
+// decryptPassword 解密密码
+func (s *RegistryService) decryptPassword(encryptedPassword string) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(encryptedPassword)
 	if err != nil {
 		return "", err

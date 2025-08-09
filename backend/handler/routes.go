@@ -1,31 +1,24 @@
-package api
+package handler
 
-import (
-	"github.com/gin-gonic/gin"
-	"github.com/whale-deck/whale-deck/docker"
-	"github.com/whale-deck/whale-deck/handler"
-)
+import "github.com/gin-gonic/gin"
 
-func SetupRoutes(r *gin.Engine, dockerClient *docker.Client) {
-	// 创建处理器
-	h := handler.NewHandler(dockerClient)
-	authHandler := handler.NewAuthHandler()
-
+// SetupRoutes 设置所有 API 路由
+func (h *Handler) SetupRoutes(r *gin.Engine) {
 	// API v1 路由组
 	v1 := r.Group("/api/v1")
 
 	// 鉴权路由（不需要 JWT）
 	auth := v1.Group("/auth")
 	{
-		auth.POST("/login", authHandler.Login)
+		auth.POST("/login", h.Login)
 	}
 
 	// 需要鉴权的路由
 	protected := v1.Group("/")
-	protected.Use(authHandler.JWTMiddleware())
+	protected.Use(h.JWTMiddleware())
 	{
 		// 用户信息
-		protected.GET("/auth/me", authHandler.GetMe)
+		protected.GET("/auth/me", h.GetMe)
 
 		// WebSocket 端点
 		protected.GET("/ws", h.HandleWebSocket)
@@ -64,16 +57,16 @@ func SetupRoutes(r *gin.Engine, dockerClient *docker.Client) {
 			images.POST("/:id/update", h.UpdateImage)
 		}
 
-		// 项目 API
-		projects := protected.Group("/projects")
+		// Compose 项目 API (原项目概念重命名为 compose)
+		composes := protected.Group("/composes")
 		{
-			projects.GET("", h.ListProjects)
-			projects.POST("", h.CreateProject)
-			projects.GET("/:name", h.GetProject)
-			projects.GET("/:name/compose", h.GetProjectCompose)
-			projects.POST("/:name/up", h.StartProject)
-			projects.POST("/:name/down", h.StopProject)
-			projects.DELETE("/:name", h.DeleteProject)
+			composes.GET("", h.ListComposes)
+			composes.POST("", h.CreateCompose)
+			composes.GET("/:name", h.GetCompose)
+			composes.GET("/:name/compose", h.GetComposeFile)
+			composes.POST("/:name/up", h.StartCompose)
+			composes.POST("/:name/down", h.StopCompose)
+			composes.DELETE("/:name", h.DeleteCompose)
 		}
 
 		// 网络 API

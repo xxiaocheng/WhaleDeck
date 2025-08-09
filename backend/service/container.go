@@ -1,0 +1,276 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strconv"
+	"time"
+
+	"whale-deck/backend/model"
+
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/go-connections/nat"
+)
+
+// ContainerService 容器服务
+type ContainerService struct {
+	dockerClient *DockerClient
+}
+
+// NewContainerService 创建新的容器服务实例
+func NewContainerService(dockerClient *DockerClient) *ContainerService {
+	return &ContainerService{
+		dockerClient: dockerClient,
+	}
+}
+
+// ListContainers 获取容器列表
+func (s *ContainerService) ListContainers(ctx context.Context) ([]model.ContainerInfo, error) {
+	containers, err := s.dockerClient.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+
+	var result []model.ContainerInfo
+	for _, container := range containers {
+		name := ""
+		if len(container.Names) > 0 {
+			name = container.Names[0][1:] // 移除前缀 "/"
+		}
+
+		// 处理端口映射
+		var portMappings []model.PortMapping
+		for _, port := range container.Ports {
+			mapping := model.PortMapping{
+				HostIP:        port.IP,
+				Protocol:      port.Type,
+				ContainerPort: strconv.FormatUint(uint64(port.PrivatePort), 10),
+			}
+			if port.PublicPort > 0 {
+				mapping.HostPort = strconv.FormatUint(uint64(port.PublicPort), 10)
+			}
+			portMappings = append(portMappings, mapping)
+		}
+
+		result = append(result, model.ContainerInfo{
+			ID:      container.ID[:12],
+			Name:    name,
+			Image:   container.Image,
+			Status:  container.Status,
+			State:   container.State,
+			Created: time.Unix(container.Created, 0),
+			Ports:   portMappings,
+			Labels:  container.Labels,
+			Mounts:  container.Mounts,
+		})
+	}
+
+	return result, nil
+}
+
+// GetContainer 获取容器详情
+func (s *ContainerService) GetContainer(ctx context.Context, containerID string) (types.ContainerJSON, error) {
+	return s.dockerClient.ContainerInspect(ctx, containerID)
+}
+
+// CreateContainer 创建容器
+func (s *ContainerService) CreateContainer(ctx context.Context, req model.CreateContainerRequest) (container.CreateResponse, error) {
+	// 构建端口映射
+	portBindings := nat.PortMap{}
+	exposedPorts := nat.PortSet{}
+
+	for hostPort, containerPort := range req.Ports {
+		port, err := nat.NewPort("tcp", containerPort)
+		if err != nil {
+			return container.CreateResponse{}, err
+		}
+		exposedPorts[port] = struct{}{}
+		portBindings[port] = []nat.PortBinding{
+			{
+				HostIP:   "0.0.0.0",
+				HostPort: hostPort,
+			},
+		}
+	}
+
+	// 构建重启策略
+	var restartPolicy container.RestartPolicy
+	switch req.RestartPolicy {
+	case "always":
+		restartPolicy = container.RestartPolicy{Name: "always"}
+	case "unless-stopped":
+		restartPolicy = container.RestartPolicy{Name: "unless-stopped"}
+	case "on-failure":
+		restartPolicy = container.RestartPolicy{Name: "on-failure", MaximumRetryCount: 3}
+	default:
+		restartPolicy = container.RestartPolicy{Name: "no"}
+	}
+
+	// 创建容器配置
+	config := &container.Config{
+		Image:        req.Image,
+		Env:          req.Environment,
+		WorkingDir:   req.WorkingDir,
+		Cmd:          req.Command,
+		ExposedPorts: exposedPorts,
+		Labels:       req.Labels,
+	}
+
+	hostConfig := &container.HostConfig{
+		PortBindings:  portBindings,
+		RestartPolicy: restartPolicy,
+		Binds:         req.Volumes,
+	}
+
+	return s.dockerClient.ContainerCreate(ctx, config, hostConfig, nil, nil, req.Name)
+}
+
+// UpdateContainer 更新容器
+func (s *ContainerService) UpdateContainer(ctx context.Context, containerID string, updateConfig container.UpdateConfig) (container.ContainerUpdateOKBody, error) {
+	return s.dockerClient.ContainerUpdate(ctx, containerID, updateConfig)
+}
+
+// StartContainer 启动容器
+func (s *ContainerService) StartContainer(ctx context.Context, containerID string) error {
+	return s.dockerClient.ContainerStart(ctx, containerID, container.StartOptions{})
+}
+
+// StopContainer 停止容器
+func (s *ContainerService) StopContainer(ctx context.Context, containerID string, timeout int) error {
+	stopOptions := container.StopOptions{Timeout: &timeout}
+	return s.dockerClient.ContainerStop(ctx, containerID, stopOptions)
+}
+
+// RestartContainer 重启容器
+func (s *ContainerService) RestartContainer(ctx context.Context, containerID string, timeout int) error {
+	return s.dockerClient.ContainerRestart(ctx, containerID, container.StopOptions{Timeout: &timeout})
+}
+
+// DeleteContainer 删除容器
+func (s *ContainerService) DeleteContainer(ctx context.Context, containerID string, force bool) error {
+	options := container.RemoveOptions{
+		RemoveVolumes: true,
+		Force:         force,
+	}
+	return s.dockerClient.ContainerRemove(ctx, containerID, options)
+}
+
+// GetContainerLogs 获取容器日志
+func (s *ContainerService) GetContainerLogs(ctx context.Context, containerID string, tail string, follow bool) (io.ReadCloser, error) {
+	options := container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Tail:       tail,
+		Follow:     follow,
+		Timestamps: true,
+	}
+	return s.dockerClient.ContainerLogs(ctx, containerID, options)
+}
+
+// GetContainerStats 获取容器统计信息
+func (s *ContainerService) GetContainerStats(ctx context.Context, containerID string) (container.StatsResponse, error) {
+	stats, err := s.dockerClient.ContainerStats(ctx, containerID, false)
+	if err != nil {
+		return container.StatsResponse{}, err
+	}
+	defer stats.Body.Close()
+
+	var containerStats container.StatsResponse
+	if err := json.NewDecoder(stats.Body).Decode(&containerStats); err != nil {
+		return container.StatsResponse{}, err
+	}
+
+	return containerStats, nil
+}
+
+// CreateExec 创建 exec 实例
+func (s *ContainerService) CreateExec(ctx context.Context, containerID string, shells []string) (types.IDResponse, error) {
+	for _, shell := range shells {
+		execConfig := container.ExecOptions{
+			AttachStdin:  true,
+			AttachStdout: true,
+			AttachStderr: true,
+			Tty:          true,
+			Cmd:          []string{shell},
+		}
+
+		execID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
+		if err == nil {
+			return execID, nil
+		}
+	}
+
+	return types.IDResponse{}, io.ErrUnexpectedEOF
+}
+
+// AttachExec 连接到 exec 实例
+func (s *ContainerService) AttachExec(ctx context.Context, execID string) (types.HijackedResponse, error) {
+	execStartConfig := container.ExecStartOptions{
+		Tty: true,
+	}
+	return s.dockerClient.ContainerExecAttach(ctx, execID, execStartConfig)
+}
+
+// StartExec 启动 exec 实例
+func (s *ContainerService) StartExec(ctx context.Context, execID string) error {
+	execStartConfig := container.ExecStartOptions{
+		Tty: true,
+	}
+	return s.dockerClient.ContainerExecStart(ctx, execID, execStartConfig)
+}
+
+// ResizeExec 调整 exec 实例终端大小
+func (s *ContainerService) ResizeExec(ctx context.Context, execID string, height, width uint) error {
+	return s.dockerClient.ContainerExecResize(ctx, execID, container.ResizeOptions{
+		Height: height,
+		Width:  width,
+	})
+}
+
+// ProcessLogLine 处理Docker日志流中的8字节头部
+func (s *ContainerService) ProcessLogLine(header []byte, content []byte) (string, error) {
+	if len(header) != 8 {
+		return "", nil
+	}
+
+	// 第一个字节表示流类型：1 = stdout, 2 = stderr
+	streamType := header[0]
+	// 接下来4个字节是内容长度（大端序）
+	contentLength := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
+
+	if contentLength > len(content) {
+		return "", nil
+	}
+
+	prefix := ""
+	if streamType == 2 {
+		prefix = "[ERROR] "
+	}
+
+	return prefix + string(content[:contentLength]), nil
+}
+
+// CalculateCPUPercent 计算 CPU 使用率
+func (s *ContainerService) CalculateCPUPercent(stats *container.StatsResponse) float64 {
+	if stats.PreCPUStats.CPUUsage.TotalUsage == 0 {
+		return 0.0
+	}
+
+	cpuDelta := float64(stats.CPUStats.CPUUsage.TotalUsage - stats.PreCPUStats.CPUUsage.TotalUsage)
+	systemDelta := float64(stats.CPUStats.SystemUsage - stats.PreCPUStats.SystemUsage)
+
+	if systemDelta > 0.0 && cpuDelta > 0.0 {
+		return (cpuDelta / systemDelta) * float64(len(stats.CPUStats.CPUUsage.PercpuUsage)) * 100.0
+	}
+	return 0.0
+}
+
+// CalculateMemoryPercent 计算内存使用率
+func (s *ContainerService) CalculateMemoryPercent(stats *container.StatsResponse) float64 {
+	if stats.MemoryStats.Limit == 0 {
+		return 0.0
+	}
+	return float64(stats.MemoryStats.Usage) / float64(stats.MemoryStats.Limit) * 100.0
+}

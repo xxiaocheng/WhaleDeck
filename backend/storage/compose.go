@@ -8,34 +8,30 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"whale-deck/backend/model"
 )
 
-type Project struct {
-	Name        string            `json:"name"`
-	ComposeFile string            `json:"composeFile"`
-	Created     time.Time         `json:"created"`
-	Updated     time.Time         `json:"updated"`
-	Status      string            `json:"status"`
-	Labels      map[string]string `json:"labels"`
-}
-
-type ProjectStorage struct {
+// ComposeStorage Compose 项目存储
+type ComposeStorage struct {
 	baseDir string
 	mu      sync.RWMutex
 }
 
-func NewProjectStorage(baseDir string) (*ProjectStorage, error) {
+// NewComposeStorage 创建新的 Compose 项目存储实例
+func NewComposeStorage(baseDir string) (*ComposeStorage, error) {
 	// 确保基础目录存在
 	if err := os.MkdirAll(baseDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create project storage directory: %v", err)
+		return nil, fmt.Errorf("failed to create compose storage directory: %v", err)
 	}
 
-	return &ProjectStorage{
+	return &ComposeStorage{
 		baseDir: baseDir,
 	}, nil
 }
 
-func (s *ProjectStorage) Save(project *Project) error {
+// Save 保存 Compose 项目
+func (s *ComposeStorage) Save(project *model.ComposeProject) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -71,7 +67,8 @@ func (s *ProjectStorage) Save(project *Project) error {
 	return nil
 }
 
-func (s *ProjectStorage) Get(name string) (*Project, error) {
+// Get 获取 Compose 项目
+func (s *ComposeStorage) Get(name string) (*model.ComposeProject, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -85,7 +82,7 @@ func (s *ProjectStorage) Get(name string) (*Project, error) {
 		return nil, fmt.Errorf("failed to read project metadata: %v", err)
 	}
 
-	var project Project
+	var project model.ComposeProject
 	if err := json.Unmarshal(data, &project); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal project metadata: %v", err)
 	}
@@ -101,7 +98,8 @@ func (s *ProjectStorage) Get(name string) (*Project, error) {
 	return &project, nil
 }
 
-func (s *ProjectStorage) List() ([]*Project, error) {
+// List 获取所有 Compose 项目
+func (s *ComposeStorage) List() ([]*model.ComposeProject, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -111,7 +109,7 @@ func (s *ProjectStorage) List() ([]*Project, error) {
 		return nil, fmt.Errorf("failed to read projects directory: %v", err)
 	}
 
-	var projects []*Project
+	var projects []*model.ComposeProject
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -131,7 +129,8 @@ func (s *ProjectStorage) List() ([]*Project, error) {
 	return projects, nil
 }
 
-func (s *ProjectStorage) Delete(name string) error {
+// Delete 删除 Compose 项目
+func (s *ComposeStorage) Delete(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -143,7 +142,8 @@ func (s *ProjectStorage) Delete(name string) error {
 	return nil
 }
 
-func (s *ProjectStorage) UpdateStatus(name, status string) error {
+// UpdateStatus 更新 Compose 项目状态
+func (s *ComposeStorage) UpdateStatus(name, status string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

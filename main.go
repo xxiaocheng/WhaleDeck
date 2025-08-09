@@ -9,11 +9,13 @@ import (
 	"syscall"
 	"time"
 
+	"whale-deck/backend/config"
+	"whale-deck/backend/handler"
+	"whale-deck/backend/service"
+	"whale-deck/backend/storage"
+
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
-	"github.com/whale-deck/whale-deck/api"
-	"github.com/whale-deck/whale-deck/docker"
-	"github.com/whale-deck/whale-deck/internal/config"
 )
 
 func main() {
@@ -21,11 +23,39 @@ func main() {
 	cfg := config.LoadConfig()
 
 	// 初始化 Docker 客户端
-	dockerClient, err := docker.NewClient()
+	dockerClient, err := service.NewDockerClient()
 	if err != nil {
 		log.Fatalf("Failed to initialize Docker client: %v", err)
 	}
 	defer dockerClient.Close()
+
+	// 初始化存储层
+	composeStorage, err := storage.NewComposeStorage("data/projects")
+	if err != nil {
+		log.Fatalf("Failed to initialize compose storage: %v", err)
+	}
+
+	// 初始化服务层
+	imageService := service.NewImageService(dockerClient)
+	composeService := service.NewComposeService(dockerClient, composeStorage)
+	containerService := service.NewContainerService(dockerClient)
+	networkService := service.NewNetworkService(dockerClient)
+	volumeService := service.NewVolumeService(dockerClient)
+	overviewService := service.NewOverviewService(dockerClient)
+	registryService := service.NewRegistryService()
+	authService := service.NewAuthService()
+
+	// 初始化处理器层
+	h := handler.NewHandler(
+		imageService,
+		composeService,
+		containerService,
+		networkService,
+		volumeService,
+		overviewService,
+		registryService,
+		authService,
+	)
 
 	// 设置 Gin 模式
 	if cfg.Environment == "production" {
@@ -49,8 +79,8 @@ func main() {
 	r.Static("/static", "./web/dist/static")
 	r.StaticFile("/", "./web/dist/index.html")
 
-	// API 路由
-	api.SetupRoutes(r, dockerClient)
+	// 设置 API 路由
+	h.SetupRoutes(r)
 
 	// 创建 HTTP 服务器
 	srv := &http.Server{
