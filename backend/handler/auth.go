@@ -46,33 +46,3 @@ func (h *Handler) GetMe(c *gin.Context) {
 
 	Success(c, user)
 }
-
-// JWTMiddleware JWT 中间件
-func (h *Handler) JWTMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		tokenString := c.GetHeader("Authorization")
-		if tokenString == "" {
-			ErrorWithCode(c, http.StatusUnauthorized, 401, "Authorization token required")
-			c.Abort()
-			return
-		}
-
-		// 移除 "Bearer " 前缀
-		if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
-			tokenString = tokenString[7:]
-		}
-
-		// 解析 token
-		claims, err := h.AuthService.ValidateToken(tokenString)
-		if err != nil {
-			ErrorWithCode(c, http.StatusUnauthorized, 401, "Invalid token")
-			c.Abort()
-			return
-		}
-
-		// 将用户信息存储到上下文
-		c.Set("username", claims.Username)
-		c.Set("role", claims.Role)
-		c.Next()
-	}
-}

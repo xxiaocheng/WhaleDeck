@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,6 +12,7 @@ import (
 	"whale-deck/backend/handler"
 	"whale-deck/backend/service"
 	"whale-deck/backend/storage"
+	"whale-deck/backend/utils"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -22,17 +22,26 @@ func main() {
 	// 初始化配置
 	cfg := config.LoadConfig()
 
+	// 初始化日志
+	err := utils.InitLogger(cfg.Log)
+	if err != nil {
+		panic(err)
+	}
+	//
+	gin.DefaultWriter = utils.Logger.Writer()
+	gin.DefaultErrorWriter = utils.Logger.Writer()
+
 	// 初始化 Docker 客户端
 	dockerClient, err := service.NewDockerClient()
 	if err != nil {
-		log.Fatalf("Failed to initialize Docker client: %v", err)
+		utils.Logger.Fatalf("Failed to initialize Docker client: %v", err)
 	}
 	defer dockerClient.Close()
 
 	// 初始化存储层
 	composeStorage, err := storage.NewComposeStorage("data/projects")
 	if err != nil {
-		log.Fatalf("Failed to initialize compose storage: %v", err)
+		utils.Logger.Fatalf("Failed to initialize compose storage: %v", err)
 	}
 
 	// 初始化服务层
@@ -43,7 +52,7 @@ func main() {
 	volumeService := service.NewVolumeService(dockerClient)
 	overviewService := service.NewOverviewService(dockerClient)
 	registryService := service.NewRegistryService()
-	authService := service.NewAuthService()
+	authService := service.NewAuthService(cfg.Username, cfg.Password, cfg.JWTSecret)
 
 	// 初始化处理器层
 	h := handler.NewHandler(
@@ -64,6 +73,10 @@ func main() {
 
 	// 创建 Gin 引擎
 	r := gin.Default()
+
+	// 使用 Gin 自带的 Recovery 并结合 logrus
+	r.Use(gin.LoggerWithWriter(utils.Logger.Writer()))
+	r.Use(gin.RecoveryWithWriter(utils.Logger.Writer()))
 
 	// 配置 CORS
 	r.Use(cors.New(cors.Config{
@@ -90,9 +103,9 @@ func main() {
 
 	// 启动服务器
 	go func() {
-		log.Printf("Server starting on port %s", cfg.Port)
+		utils.Logger.Infof("Server starting on port %s", cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Failed to start server: %v", err)
+			utils.Logger.Fatalf("Failed to start server: %v", err)
 		}
 	}()
 
@@ -100,15 +113,15 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	log.Println("Shutting down server...")
+	utils.Logger.Info("Shutting down server...")
 
 	// 优雅关闭，超时时间为 30 秒
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+		utils.Logger.Fatal("Server forced to shutdown:", err)
 	}
 
-	log.Println("Server exited")
+	utils.Logger.Info("Server exited")
 }

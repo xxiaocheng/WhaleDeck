@@ -1,11 +1,18 @@
 package handler
 
-import "github.com/gin-gonic/gin"
+import (
+	"whale-deck/backend/middleware"
+
+	"github.com/gin-gonic/gin"
+)
 
 // SetupRoutes 设置所有 API 路由
 func (h *Handler) SetupRoutes(r *gin.Engine) {
 	// API v1 路由组
 	v1 := r.Group("/api/v1")
+	// 添加请求 ID 中间件
+	v1.Use(middleware.RequestID())
+	v1.Use(middleware.RequestLogger())
 
 	// 鉴权路由（不需要 JWT）
 	auth := v1.Group("/auth")
@@ -15,7 +22,7 @@ func (h *Handler) SetupRoutes(r *gin.Engine) {
 
 	// 需要鉴权的路由
 	protected := v1.Group("/")
-	protected.Use(h.JWTMiddleware())
+	protected.Use(middleware.JWTMiddleware(h.AuthService))
 	{
 		// 用户信息
 		protected.GET("/auth/me", h.GetMe)
