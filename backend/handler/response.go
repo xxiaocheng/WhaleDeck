@@ -6,9 +6,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ResCode 是我们自定义的业务状态码
+type ResCode int
+
+// 定义业务状态码常量，方便管理
+const (
+	CodeSuccess ResCode = 200 // 成功
+
+	CodeCommonError  ResCode = 10000
+	CodeInvalidParam ResCode = 10001 // 无效的参数
+	CodeNotFound     ResCode = 10002 // 资源未找到
+)
+
 // Response 统一响应结构体
 type Response struct {
-	Code    int         `json:"code"`
+	Code    ResCode     `json:"code"`
 	Message string      `json:"message"`
 	Data    interface{} `json:"data,omitempty"`
 }
@@ -16,24 +28,24 @@ type Response struct {
 // Success 成功响应辅助函数
 func Success(c *gin.Context, data interface{}) {
 	c.JSON(http.StatusOK, Response{
-		Code:    200,
+		Code:    CodeSuccess,
 		Message: "success",
 		Data:    data,
 	})
 }
 
-// Error 错误响应辅助函数
-func Error(c *gin.Context, code int, message string) {
-	c.JSON(code, Response{
-		Code:    -1,
+// ErrorWithCode 带自定义错误码的错误响应辅助函数
+func ErrorWithCode(c *gin.Context, httpCode int, bizCode ResCode, message string) {
+	c.JSON(httpCode, Response{
+		Code:    bizCode,
 		Message: message,
 	})
 }
 
-// ErrorWithCode 带自定义错误码的错误响应辅助函数
-func ErrorWithCode(c *gin.Context, httpCode int, code int, message string) {
+// Error 错误响应辅助函数
+func Error(c *gin.Context, httpCode int, message string) {
 	c.JSON(httpCode, Response{
-		Code:    code,
+		Code:    CodeCommonError,
 		Message: message,
 	})
 }

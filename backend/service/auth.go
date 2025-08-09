@@ -17,18 +17,18 @@ type AuthService struct {
 }
 
 // NewAuthService 创建新的认证服务实例
-func NewAuthService() *AuthService {
-	// 初始化默认用户
+func NewAuthService(username, password, jwtSecret string) *AuthService {
+	// 初始化用户
 	users := map[string]model.User{
-		"admin": {
-			Username: "admin",
-			Password: hashPassword("admin123"), // 默认密码
+		username: {
+			Username: username,
+			Password: hashPassword(password),
 			Role:     "admin",
 		},
 	}
 
 	return &AuthService{
-		secretKey: "whale-deck-secret-key", // 生产环境应使用随机生成的密钥
+		secretKey: jwtSecret,
 		users:     users,
 	}
 }

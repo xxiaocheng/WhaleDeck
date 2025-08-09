@@ -10,6 +10,7 @@ import (
 
 	"whale-deck/backend/model"
 	"whale-deck/backend/storage"
+	"whale-deck/backend/utils"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -94,7 +95,7 @@ func (s *ComposeService) ListComposes(ctx context.Context) ([]model.ComposeInfo,
 		// 更新存储中的项目状态
 		if err := s.composeStorage.UpdateStatus(name, project.Status); err != nil {
 			// 记录错误但继续处理
-			fmt.Printf("Warning: failed to update project status: %v\n", err)
+			utils.Logger.Warnf("Failed to update project status: %v", err)
 		}
 
 		result = append(result, *project)
@@ -223,7 +224,7 @@ func (s *ComposeService) CreateCompose(req model.CreateComposeRequest) error {
 	project.Status = "running"
 	if err := s.composeStorage.Save(project); err != nil {
 		// 记录错误但不中断操作
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	return nil
@@ -243,7 +244,7 @@ func (s *ComposeService) StartCompose(projectName string) error {
 	// 更新项目状态为启动中
 	project.Status = "starting"
 	if err := s.composeStorage.Save(project); err != nil {
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	// 获取项目目录
@@ -262,7 +263,7 @@ func (s *ComposeService) StartCompose(projectName string) error {
 	project.Status = "running"
 	project.Updated = time.Now()
 	if err := s.composeStorage.Save(project); err != nil {
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	return nil
@@ -282,7 +283,7 @@ func (s *ComposeService) StopCompose(ctx context.Context, projectName string) er
 	// 更新项目状态为停止中
 	project.Status = "stopping"
 	if err := s.composeStorage.Save(project); err != nil {
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	// 获取项目目录
@@ -304,7 +305,7 @@ func (s *ComposeService) StopCompose(ctx context.Context, projectName string) er
 	project.Status = "stopped"
 	project.Updated = time.Now()
 	if err := s.composeStorage.Save(project); err != nil {
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	return nil
@@ -324,7 +325,7 @@ func (s *ComposeService) DeleteCompose(ctx context.Context, projectName string) 
 	// 更新项目状态为删除中
 	project.Status = "deleting"
 	if err := s.composeStorage.Save(project); err != nil {
-		fmt.Printf("Warning: failed to update project status: %v\n", err)
+		utils.Logger.Warnf("Failed to update project status: %v", err)
 	}
 
 	// 获取项目目录

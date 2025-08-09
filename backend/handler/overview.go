@@ -3,9 +3,10 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"net/http"
 	"time"
+
+	"whale-deck/backend/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -28,7 +29,7 @@ func (h *Handler) GetOverviewSummary(c *gin.Context) {
 func (h *Handler) HandleWebSocket(c *gin.Context) {
 	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Printf("WebSocket upgrade failed: %v", err)
+		utils.Logger.Errorf("WebSocket upgrade failed: %v", err)
 		return
 	}
 	defer conn.Close()
@@ -41,7 +42,7 @@ func (h *Handler) HandleWebSocket(c *gin.Context) {
 		select {
 		case <-ticker.C:
 			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				log.Printf("WebSocket ping failed: %v", err)
+				utils.Logger.Errorf("WebSocket ping failed: %v", err)
 				return
 			}
 		}
@@ -52,7 +53,7 @@ func (h *Handler) HandleWebSocket(c *gin.Context) {
 func (h *Handler) HandleStatsWebSocket(c *gin.Context) {
 	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Printf("Stats WebSocket upgrade failed: %v", err)
+		utils.Logger.Errorf("Stats WebSocket upgrade failed: %v", err)
 		return
 	}
 	defer conn.Close()
@@ -66,12 +67,12 @@ func (h *Handler) HandleStatsWebSocket(c *gin.Context) {
 			stats := h.OverviewService.GetSystemStats()
 			data, err := json.Marshal(stats)
 			if err != nil {
-				log.Printf("Failed to marshal stats: %v", err)
+				utils.Logger.Errorf("Failed to marshal stats: %v", err)
 				continue
 			}
 
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-				log.Printf("WebSocket write failed: %v", err)
+				utils.Logger.Errorf("WebSocket write failed: %v", err)
 				return
 			}
 		}

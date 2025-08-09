@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/utils"
 )
 
 // ComposeStorage Compose 项目存储
@@ -118,7 +119,7 @@ func (s *ComposeStorage) List() ([]*model.ComposeProject, error) {
 		project, err := s.Get(entry.Name())
 		if err != nil {
 			// 记录错误但继续处理其他项目
-			fmt.Printf("Warning: failed to read project %s: %v\n", entry.Name(), err)
+			utils.Logger.Warnf("Failed to read project %s: %v", entry.Name(), err)
 			continue
 		}
 		if project != nil {
