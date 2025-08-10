@@ -2,12 +2,14 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
 	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/utils"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/gin-gonic/gin"
@@ -339,28 +341,41 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 		return
 	}
 	defer conn.Close()
+	// 首次启动获取用户输入的shell ，如果用户输入的shell 不存在，则使用默认的shell
+	shell := c.Query("shell")
+	var shells []string
+	if shell != "" {
+		shells = []string{shell}
+	} else {
+		// 尝试不同的shell命令创建exec实例
+		shells = []string{"/bin/bash", "/bin/sh", "/bin/ash", "sh", "bash"}
+	}
 
-	// 尝试不同的shell命令
-	shells := []string{"/bin/bash", "/bin/sh", "sh", "bash"}
 	execID, err := h.ContainerService.CreateExec(ctx, containerID, shells)
 	if err != nil {
-		conn.WriteMessage(websocket.TextMessage, []byte("No valid shell found in container"))
+		utils.LogWithRequestID(ctx).Errorf("Failed to create exec instance: %v", err)
+		_ = conn.WriteJSON(model.TerminalMessage{Type: "error", Data: "未找到可用的 shell，已尝试: /bin/bash, /bin/sh, sh, bash"})
 		return
 	}
+	utils.LogWithRequestID(ctx).Infof("Created exec instance: %s", execID.ID)
 
 	// 连接到 exec 实例
 	hijackedResp, err := h.ContainerService.AttachExec(ctx, execID.ID)
 	if err != nil {
-		conn.WriteMessage(websocket.TextMessage, []byte("Failed to attach to exec instance"))
+		utils.LogWithRequestID(ctx).Errorf("Failed to attach to exec instance: %v", err)
+		_ = conn.WriteJSON(model.TerminalMessage{Type: "error", Data: "无法附着到 exec 实例"})
 		return
 	}
+	utils.LogWithRequestID(ctx).Infof("Attached to exec instance: %s", execID.ID)
 	defer hijackedResp.Close()
 
 	// 启动 exec
 	if err := h.ContainerService.StartExec(ctx, execID.ID); err != nil {
-		conn.WriteMessage(websocket.TextMessage, []byte("Failed to start exec instance"))
+		utils.LogWithRequestID(ctx).Errorf("Failed to start exec instance: %v", err)
+		_ = conn.WriteJSON(model.TerminalMessage{Type: "error", Data: "启动 exec 失败: " + err.Error()})
 		return
 	}
+	utils.LogWithRequestID(ctx).Infof("Started exec instance: %s", execID.ID)
 
 	// 创建一个取消上下文，用于关闭所有goroutine
 	termCtx, termCancel := context.WithCancel(ctx)
@@ -379,7 +394,7 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 				n, err := hijackedResp.Reader.Read(buffer)
 				if err != nil {
 					if err != io.EOF {
-						conn.WriteJSON(model.TerminalMessage{
+						_ = conn.WriteJSON(model.TerminalMessage{
 							Type: "error",
 							Data: "Failed to read from container: " + err.Error(),
 						})
@@ -399,33 +414,57 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 		}
 	}()
 
-	// 从 WebSocket 读取数据并发送到容器
+	// 从 WebSocket 读取数据并发送到容器（兼容 JSON 与原始文本；忽略无效输入）
 	for {
 		select {
 		case <-termCtx.Done():
 			return
 		default:
-			var msg model.TerminalMessage
-			err := conn.ReadJSON(&msg)
+			msgType, data, err := conn.ReadMessage()
 			if err != nil {
 				if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-					// 记录意外的错误
-					println("Terminal websocket error:", err.Error())
+					utils.LogWithRequestID(ctx).Warnf("Terminal websocket closed unexpectedly: %v", err)
 				}
+				// 主动取消，确保容器读协程退出并释放 hijack 连接
+				termCancel()
 				return
 			}
 
-			switch msg.Type {
-			case "input":
-				_, err = hijackedResp.Conn.Write([]byte(msg.Data))
-				if err != nil {
-					return
+			// 二进制按字节透传，文本优先尝试 JSON，否则按原始命令透传
+			switch msgType {
+			case websocket.TextMessage:
+				var jm model.TerminalMessage
+				if err := json.Unmarshal(data, &jm); err == nil && jm.Type != "" {
+					switch jm.Type {
+					case "input":
+						if jm.Data != "" {
+							if _, err := hijackedResp.Conn.Write([]byte(jm.Data)); err != nil {
+								return
+							}
+						}
+					case "resize":
+						if jm.Cols > 0 && jm.Rows > 0 {
+							h.ContainerService.ResizeExec(ctx, execID.ID, uint(jm.Rows), uint(jm.Cols))
+						}
+					default:
+						// 未知类型，忽略
+					}
+				} else {
+					// 非 JSON，当作原始命令透传（追加换行由客户端决定）
+					if len(data) > 0 {
+						if _, err := hijackedResp.Conn.Write(data); err != nil {
+							return
+						}
+					}
 				}
-			case "resize":
-				// 调整终端大小
-				if msg.Cols > 0 && msg.Rows > 0 {
-					h.ContainerService.ResizeExec(ctx, execID.ID, uint(msg.Rows), uint(msg.Cols))
+			case websocket.BinaryMessage:
+				if len(data) > 0 {
+					if _, err := hijackedResp.Conn.Write(data); err != nil {
+						return
+					}
 				}
+			default:
+				// ping/pong/close 等非数据消息忽略
 			}
 		}
 	}
