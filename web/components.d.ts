@@ -7,6 +7,8 @@ export {}
 
 declare module 'vue' {
   export interface GlobalComponents {
+    DockerComposeIcon: typeof import('./src/components/icons/DockerComposeIcon.vue')['default']
+    DockerComposeWhaleIcon: typeof import('./src/components/icons/DockerComposeWhaleIcon.vue')['default']
     ElAside: typeof import('element-plus/es')['ElAside']
     ElButton: typeof import('element-plus/es')['ElButton']
     ElButtonGroup: typeof import('element-plus/es')['ElButtonGroup']

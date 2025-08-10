@@ -9,6 +9,7 @@ import router from './router'
 import App from './App.vue'
 import i18n from './plugins/i18n'
 import { getLang, setLang } from './utils/i18n'
+import './styles/theme.css'
 
 const app = createApp(App)
 const pinia = createPinia()

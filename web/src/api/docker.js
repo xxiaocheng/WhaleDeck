@@ -51,7 +51,7 @@ export const getContainerLogs = (id, tail = 100) => {
 export const streamContainerLogs = (containerId, onMessage, onError, onClose) => {
   const wsBase = `ws://${window.location.host}`
   const ws = new WebSocket(`${wsBase}/api/v1/containers/${containerId}/logs/stream`)
-  
+
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data) // {type:"append", line:string} | {type:"end"} | {type:"error", message}
@@ -65,21 +65,21 @@ export const streamContainerLogs = (containerId, onMessage, onError, onClose) =>
       }
     }
   }
-  
+
   ws.onerror = (error) => {
     console.error('WebSocket error:', error)
     if (onError) {
       onError(error)
     }
   }
-  
+
   ws.onclose = (event) => {
     console.log('WebSocket closed:', event.code, event.reason)
     if (onClose) {
       onClose(event)
     }
   }
-  
+
   return ws
 }
 

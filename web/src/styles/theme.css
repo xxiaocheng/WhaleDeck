@@ -1,0 +1,181 @@
+/*
+  WhaleDeck 全局现代化主题
+  - 仅样式与 Element Plus 变量覆盖，不更改任何业务逻辑
+  - 统一卡片/表格/按钮/对话框/工具栏/侧边栏/头部的视觉
+*/
+
+:root {
+  /* 品牌色 */
+  --wd-primary: #2563eb; /* Tailwind Blue-600 */
+  --wd-primary-600: #2563eb;
+  --wd-primary-500: #3b82f6;
+  --wd-primary-400: #60a5fa;
+  --wd-success: #22c55e;
+  --wd-warning: #f59e0b;
+  --wd-danger: #ef4444;
+
+  /* 中性色与背景 */
+  --wd-bg: #f6f7fb;
+  --wd-card: #ffffff;
+  --wd-text: #1f2937; /* gray-800 */
+  --wd-text-secondary: #6b7280; /* gray-500 */
+  --wd-border: #e9eef5;
+  --wd-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  --wd-radius: 12px;
+
+  /* 覆盖 Element Plus 变量（保持主题一致） */
+  --el-color-primary: var(--wd-primary);
+  --el-color-success: var(--wd-success);
+  --el-color-warning: var(--wd-warning);
+  --el-color-danger: var(--wd-danger);
+  --el-text-color-primary: var(--wd-text);
+  --el-text-color-regular: var(--wd-text-secondary);
+  --el-border-color: var(--wd-border);
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+}
+
+html, body {
+  background: var(--wd-bg);
+  color: var(--wd-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 布局：侧边栏 + 头部 */
+.layout-container .sidebar {
+  background: linear-gradient(180deg, #0b1220 0%, #0f172a 100%);
+  color: #e5e7eb;
+}
+.sidebar-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: rgba(255, 255, 255, 0.06);
+  --el-menu-text-color: #cbd5e1;
+  --el-menu-active-color: #ffffff;
+}
+
+
+.layout-container .logo {
+  padding: 22px 16px;
+}
+
+.layout-container .logo h2 {
+  color: var(--wd-primary-400);
+  letter-spacing: 0.2px;
+}
+
+.layout-container .header {
+  position: sticky;
+  top: 0;
+  backdrop-filter: saturate(180%) blur(10px);
+  background: rgba(255, 255, 255, 0.86) !important;
+  border-bottom: 1px solid var(--wd-border) !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  z-index: 10;
+}
+
+.layout-container .main-content {
+  background: var(--wd-bg) !important;
+}
+
+/* 菜单优化 */
+.layout-container .sidebar .el-menu {
+  background-color: transparent !important;
+  background: transparent !important;
+  border-right: none;
+}
+
+.layout-container .sidebar .el-menu-item {
+  height: 46px;
+  line-height: 46px;
+  border-radius: 8px;
+  margin: 4px 10px;
+}
+
+.layout-container .sidebar .el-menu-item.is-active {
+  background: rgba(59, 130, 246, 0.15);
+  color: #fff;
+}
+
+.layout-container .sidebar .el-menu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* 工具栏：统一白卡外观 */
+.toolbar {
+  background: var(--wd-card);
+  border: 1px solid var(--wd-border);
+  border-radius: var(--wd-radius);
+  padding: 10px 12px;
+  box-shadow: var(--wd-shadow);
+}
+
+/* 卡片统一圆角与阴影 */
+:root :is(.el-card) {
+  border-radius: var(--wd-radius) !important;
+  border-color: var(--wd-border) !important;
+  box-shadow: var(--wd-shadow);
+}
+
+:root :is(.el-card__header) {
+  padding: 14px 16px !important;
+  border-bottom: 1px solid var(--wd-border) !important;
+  font-weight: 600;
+}
+
+/* 表格优化 */
+:root :is(.el-table) {
+  --el-table-border-color: var(--wd-border);
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-row-hover-bg-color: #f1f5f9;
+}
+
+:root :is(.el-table th) {
+  font-weight: 600;
+}
+
+/* 对话框圆角与阴影 */
+:root :is(.el-dialog) {
+  border-radius: 14px !important;
+  box-shadow: 0 30px 60px rgba(15, 23, 42, 0.15);
+}
+
+:root :is(.el-dialog__header) {
+  padding-bottom: 8px !important;
+}
+
+/* 按钮圆角与强调主色 */
+:root :is(.el-button) {
+  border-radius: 10px;
+}
+
+:root :is(.el-button--primary) {
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.2);
+}
+
+/* 标签圆角 */
+:root :is(.el-tag) {
+  border-radius: 8px;
+}
+
+/* 输入框与选择器圆角 */
+:root :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner) {
+  border-radius: 10px !important;
+}
+
+/* 空状态更柔和 */
+:root :is(.el-empty__description p) {
+  color: var(--wd-text-secondary);
+}
+
+/* 图表容器默认圆角 */
+.chart-card, .stat-chart, .terminal-content, .logs-content {
+  border-radius: var(--wd-radius);
+}
+
+/* 细节：工具区域的按钮间距紧凑 */
+.toolbar .el-button + .el-button {
+  margin-left: 8px;
+}
+
+

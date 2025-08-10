@@ -2,7 +2,7 @@
   <div id="app">
     <!-- 登录页面 -->
     <router-view v-if="$route.path === '/login'" />
-    
+
     <!-- 主应用布局 -->
     <el-container v-else class="layout-container">
       <!-- 侧边栏 -->
@@ -10,44 +10,52 @@
         <div class="logo">
           <h2>🐋 WhaleDeck</h2>
         </div>
-        <el-menu
-          :default-active="$route.path"
-          router
-          background-color="#2c3e50"
-          text-color="#ecf0f1"
-          active-text-color="#3498db"
-        >
+        <el-menu :default-active="$route.path" router class="sidebar-menu">
           <el-menu-item index="/dashboard">
-            <el-icon><Monitor /></el-icon>
+            <el-icon>
+              <Monitor />
+            </el-icon>
             <span>{{ $t('nav.dashboard') }}</span>
           </el-menu-item>
           <el-menu-item index="/projects">
-            <el-icon><FolderOpened /></el-icon>
+            <el-icon :size="20">
+              <DockerComposeWhaleIcon />
+            </el-icon>
             <span>{{ $t('nav.projects') }}</span>
           </el-menu-item>
           <el-menu-item index="/containers">
-            <el-icon><Box /></el-icon>
+            <el-icon>
+              <Box />
+            </el-icon>
             <span>{{ $t('nav.containers') }}</span>
           </el-menu-item>
           <el-menu-item index="/images">
-            <el-icon><Files /></el-icon>
+            <el-icon>
+              <Files />
+            </el-icon>
             <span>{{ $t('nav.images') }}</span>
           </el-menu-item>
           <el-menu-item index="/networks">
-            <el-icon><Connection /></el-icon>
+            <el-icon>
+              <Connection />
+            </el-icon>
             <span>{{ $t('nav.networks') }}</span>
           </el-menu-item>
           <el-menu-item index="/volumes">
-            <el-icon><Folder /></el-icon>
+            <el-icon>
+              <Folder />
+            </el-icon>
             <span>{{ $t('nav.volumes') }}</span>
           </el-menu-item>
           <el-menu-item index="/settings">
-            <el-icon><Setting /></el-icon>
+            <el-icon>
+              <Setting />
+            </el-icon>
             <span>{{ $t('nav.settings') }}</span>
           </el-menu-item>
         </el-menu>
       </el-aside>
-      
+
       <!-- 主内容区 -->
       <el-container>
         <el-header class="header">
@@ -62,12 +70,16 @@
             <!-- <el-badge :value="notifications" class="notification-badge">
               <el-icon size="18"><Bell /></el-icon>
             </el-badge> -->
-            
+
             <el-dropdown @command="handleCommand" class="user-dropdown">
               <span class="user-info">
-                <el-icon><User /></el-icon>
+                <el-icon>
+                  <User />
+                </el-icon>
                 {{ authStore.user?.username || 'Admin' }}
-                <el-icon><ArrowDown /></el-icon>
+                <el-icon>
+                  <ArrowDown />
+                </el-icon>
               </span>
               <template #dropdown>
                 <el-dropdown-item command="logout">{{ $t('nav.logout') }}</el-dropdown-item>
@@ -75,7 +87,7 @@
             </el-dropdown>
           </div>
         </el-header>
-        
+
         <el-main class="main-content">
           <router-view />
         </el-main>
@@ -90,6 +102,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from './stores/auth.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getLang, setLang, t as $t } from './utils/i18n'
+import DockerComposeWhaleIcon from '@/components/icons/DockerComposeWhaleIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,7 +129,7 @@ const handleCommand = async (command) => {
       await ElMessageBox.confirm($t('common.confirm'), $t('nav.logout'), {
         type: 'warning'
       })
-      
+
       authStore.logout()
       ElMessage.success($t('nav.logout'))
       router.push('/login')
