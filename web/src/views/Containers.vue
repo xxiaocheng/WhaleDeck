@@ -34,6 +34,8 @@
             </el-tooltip>
           </template>
         </el-table-column>
+        <el-table-column label="容器ID" prop="id" min-width="150" />
+
 
         <el-table-column label="容器名称" prop="name" min-width="150">
           <template #default="scope">
@@ -188,7 +190,8 @@
     </el-dialog>
 
     <!-- 容器详情对话框 -->
-    <el-dialog v-model="showDetailsDialog" :title="`容器详情 - ${selectedContainer?.name}`" width="800px" @close="cleanupOnClose">
+    <el-dialog v-model="showDetailsDialog" :title="`容器详情 - ${selectedContainer?.name}`" width="800px"
+      @close="cleanupOnClose">
       <el-tabs v-model="activeDetailsTab">
         <el-tab-pane label="基本信息" name="info">
           <div v-if="selectedContainer" class="container-details">
@@ -212,8 +215,7 @@
               </el-descriptions-item>
               <!--  端口映射-->
               <el-descriptions-item label="端口映射" :span="2">
-                <el-tag v-for="port in selectedContainer.ports" :key="port.containerPort" size="small"
-                  class="port-tag">
+                <el-tag v-for="port in selectedContainer.ports" :key="port.containerPort" size="small" class="port-tag">
                   {{ port.hostIp }}:{{ port.hostPort }}:{{ port.containerPort }}/{{ port.protocol }}
                 </el-tag>
               </el-descriptions-item>
@@ -221,8 +223,7 @@
                 {{ selectedContainer.command }}
               </el-descriptions-item>
               <el-descriptions-item label="挂载卷" :span="2">
-                <el-tag v-for="volume in selectedContainer.mounts" :key="volume.source" size="small"
-                  class="volume-tag">
+                <el-tag v-for="volume in selectedContainer.mounts" :key="volume.source" size="small" class="volume-tag">
                   {{ volume.Source }}:{{ volume.Destination }}:{{ volume.RW ? 'rw' : 'ro' }}
                 </el-tag>
               </el-descriptions-item>
@@ -297,6 +298,7 @@
         <el-tab-pane label="控制台" name="terminal" v-if="selectedContainer?.state === 'running'">
           <div class="terminal-container">
             <div class="terminal-toolbar">
+              <el-input v-model="terminalShell" size="small" placeholder="Shell命令(可选) 如 /bin/bash 或 sh" clearable :disabled="terminalConnected" style="width: 260px;" />
               <el-button size="small" @click="connectTerminal" :disabled="terminalConnected">
                 <el-icon>
                   <Connection />
@@ -316,21 +318,7 @@
                 清屏
               </el-button>
             </div>
-            <div class="terminal-content" ref="terminalContainer">
-              <div v-if="!terminalConnected" class="terminal-placeholder">
-                点击"连接终端"开始使用容器控制台
-              </div>
-              <div v-else class="terminal-output" ref="terminalOutput">
-                <div v-for="(line, index) in terminalLines" :key="index" class="terminal-line">
-                  {{ line }}
-                </div>
-                <div class="terminal-input-line">
-                  <span class="terminal-prompt">$ </span>
-                  <input ref="terminalInput" v-model="currentCommand" @keydown="handleKeyDown" class="terminal-input"
-                    :disabled="!terminalConnected" />
-                </div>
-              </div>
-            </div>
+            <div class="terminal-content" ref="terminalContainer"></div>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -340,6 +328,12 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick, watch, onBeforeUnmount } from 'vue'
+// xterm 终端
+import { Terminal } from 'xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import 'xterm/css/xterm.css'
 // 图表依赖
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
@@ -402,12 +396,13 @@ const logTail = ref('100')
 const logsContainer = ref(null)
 const logWebSocket = ref(null)
 const terminalConnected = ref(false)
-const terminalLines = ref([])
-const currentCommand = ref('')
 const terminalWebSocket = ref(null)
 const terminalContainer = ref(null)
-const terminalInput = ref(null)
-const terminalOutput = ref(null)
+  const terminalShell = ref('')
+let xterm = null
+let fitAddon = null
+let linksAddon = null
+let unicodeAddon = null
 
 // 创建容器表单
 const createForm = ref({
@@ -807,84 +802,143 @@ const refreshStats = async () => {
 const connectTerminal = () => {
   if (!selectedContainer.value) return
 
-  const wsUrl = `ws://${window.location.host}/api/v1/containers/${selectedContainer.value.id}/terminal`
+  // 自动选择 ws/wss；拼接可选 shell 查询参数
+  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const query = terminalShell.value ? `?shell=${encodeURIComponent(terminalShell.value)}` : ''
+  const wsUrl = `${scheme}://${window.location.host}/api/v1/containers/${selectedContainer.value.id}/terminal${query}`
   terminalWebSocket.value = new WebSocket(wsUrl)
 
   terminalWebSocket.value.onopen = () => {
     terminalConnected.value = true
-    terminalLines.value.push('连接到容器终端...')
-    nextTick(() => {
-      if (terminalInput.value) {
-        terminalInput.value.focus()
-      }
-    })
+    // 初始化 xterm
+    if (!xterm) {
+      xterm = new Terminal({
+        fontFamily: 'Menlo, Monaco, Consolas, "Courier New", monospace',
+        fontSize: 13,
+        theme: { background: '#1e1e1e' },
+        cursorBlink: true,
+        convertEol: true,
+        allowProposedApi: true,
+      })
+      fitAddon = new FitAddon()
+      linksAddon = new WebLinksAddon()
+      unicodeAddon = new Unicode11Addon()
+      xterm.loadAddon(fitAddon)
+      xterm.loadAddon(linksAddon)
+      xterm.loadAddon(unicodeAddon)
+      xterm.unicode.activeVersion = '11'
+      xterm.open(terminalContainer.value)
+      fitAddon.fit()
+      // 通知后端终端尺寸
+      try {
+        const payload = JSON.stringify({ type: 'resize', rows: xterm.rows, cols: xterm.cols })
+        terminalWebSocket.value.send(payload)
+      } catch {}
+      // 将本地键入转发为 JSON input
+      xterm.onData((data) => {
+        if (terminalWebSocket.value && terminalConnected.value) {
+          const payload = JSON.stringify({ type: 'input', data })
+          terminalWebSocket.value.send(payload)
+        }
+      })
+      // 监听窗口尺寸变化，适配
+      window.addEventListener('resize', handleTerminalResize)
+    } else {
+      // 复用已有实例（确保附着到当前容器）
+      try { xterm.open(terminalContainer.value) } catch {}
+      xterm.clear()
+      fitAddon?.fit()
+      try {
+        const payload = JSON.stringify({ type: 'resize', rows: xterm.rows, cols: xterm.cols })
+        terminalWebSocket.value.send(payload)
+      } catch {}
+    }
+    xterm.writeln('\x1b[36m连接到容器终端...\x1b[0m')
   }
 
   terminalWebSocket.value.onmessage = (event) => {
-    const output = event.data
-    if (output) {
-      // 将输出按行分割并添加到终端
-      const lines = output.split('\n')
-      lines.forEach((line, index) => {
-        if (index === lines.length - 1 && line === '') return
-        terminalLines.value.push(line)
-      })
-
-      // 自动滚动到底部
-      nextTick(() => {
-        if (terminalOutput.value) {
-          terminalOutput.value.scrollTop = terminalOutput.value.scrollHeight
+    const raw = event.data
+    try {
+      const msg = JSON.parse(raw)
+      if (msg && msg.type) {
+        if (msg.type === 'output') {
+          xterm.write(msg.data ?? '')
+        } else if (msg.type === 'error') {
+          xterm.write(`\r\n\x1b[31m${String(msg.data ?? '')}\x1b[0m\r\n`)
+          // 弹窗并断开，标记失败
+          ElMessage.error(String(msg.data || '终端连接失败'))
+          disconnectTerminal()
+        } else if (msg.type === 'system') {
+          xterm.write(`\r\n\x1b[36m${String(msg.data ?? '')}\x1b[0m\r\n`)
         }
-      })
+      } else {
+        xterm.write(String(raw))
+      }
+    } catch (e) {
+      xterm.write(String(raw))
     }
   }
 
   terminalWebSocket.value.onclose = () => {
     terminalConnected.value = false
-    terminalLines.value.push('终端连接已断开')
+    if (xterm) xterm.writeln('\r\n\x1b[36m终端连接已断开\x1b[0m')
+    terminalWebSocket.value = null
   }
 
   terminalWebSocket.value.onerror = (error) => {
     console.error('Terminal WebSocket error:', error)
-    terminalLines.value.push('终端连接错误')
+    if (xterm) xterm.writeln('\r\n\x1b[31m终端连接错误\x1b[0m')
     terminalConnected.value = false
+    terminalWebSocket.value = null
   }
 }
 
 const disconnectTerminal = () => {
   if (terminalWebSocket.value) {
-    terminalWebSocket.value.close()
+    try {
+      if (terminalWebSocket.value.readyState === WebSocket.OPEN || terminalWebSocket.value.readyState === WebSocket.CONNECTING) {
+        terminalWebSocket.value.close(1000, 'client close')
+      } else {
+        terminalWebSocket.value.close()
+      }
+    } catch {}
     terminalWebSocket.value = null
   }
   terminalConnected.value = false
+  // 清理事件监听与 xterm，避免二次连接无响应
+  try { window.removeEventListener('resize', handleTerminalResize) } catch {}
+  if (xterm) {
+    try { xterm.dispose() } catch {}
+  }
+  xterm = null
+  fitAddon = null
+  linksAddon = null
+  unicodeAddon = null
 }
 
 const clearTerminal = () => {
-  terminalLines.value = []
+  if (xterm) xterm.clear()
 }
 
-const handleKeyDown = (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    sendCommand()
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    // TODO: 实现命令历史
-  } else if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    // TODO: 实现命令历史
-  }
+function appendTerminalOutput(text, type = 'output') {
+  if (!text) return
+  const parts = String(text).split('\n')
+  parts.forEach((line, index) => {
+    if (index === parts.length - 1 && line === '') return
+    terminalLines.value.push({ type, text: line })
+  })
+  // 自动滚动到底部
+  nextTick(() => {
+    if (terminalOutput.value) {
+      terminalOutput.value.scrollTop = terminalOutput.value.scrollHeight
+    }
+  })
 }
 
-const sendCommand = () => {
-  if (!terminalWebSocket.value || !currentCommand.value.trim()) return
-
-  const command = currentCommand.value.trim()
-  terminalLines.value.push(`$ ${command}`)
-
-  // 发送命令到终端
-  terminalWebSocket.value.send(command + '\n')
-  currentCommand.value = ''
+function handleTerminalResize() {
+  if (!fitAddon || !xterm) return
+  fitAddon.fit()
+  // 尺寸变更可通知后端（可选）
 }
 
 // 清理函数 - 在对话框关闭时调用
@@ -893,6 +947,16 @@ const cleanupOnClose = () => {
   stopFollowingLogs()
   // 断开终端连接
   disconnectTerminal()
+  // 移除窗口监听，释放 xterm
+  try { window.removeEventListener('resize', handleTerminalResize) } catch {}
+  // 彻底释放终端，下次打开时重新创建
+  if (xterm) {
+    try { xterm.dispose() } catch {}
+    xterm = null
+  }
+  fitAddon = null
+  linksAddon = null
+  unicodeAddon = null
   // 停止统计轮询
   stopStatsPolling()
   // 清空数据
@@ -901,7 +965,6 @@ const cleanupOnClose = () => {
   timeSeries.value = []
   cpuSeries.value = []
   memSeries.value = []
-  terminalLines.value = []
   selectedContainer.value = null
 }
 
@@ -1034,9 +1097,21 @@ onBeforeUnmount(() => {
   padding: 20px 0;
 }
 
-.stat-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
-.stat-item { text-align: center; padding: 20px; }
-.stat-chart { height: 220px; }
+.stat-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.stat-item {
+  text-align: center;
+  padding: 20px;
+}
+
+.stat-chart {
+  height: 220px;
+}
 
 .stat-label {
   font-size: 14px;
@@ -1077,66 +1152,23 @@ onBeforeUnmount(() => {
   border: 1px solid #dcdfe6;
   border-radius: 4px;
   background-color: #1e1e1e;
-  color: #ffffff;
-  font-family: 'Courier New', monospace;
-  font-size: 14px;
   overflow: hidden;
 }
 
-.terminal-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: #888;
-}
-
-.terminal-output {
-  height: 100%;
-  padding: 12px;
-  overflow-y: auto;
-  line-height: 1.4;
-}
-
-.terminal-line {
-  margin-bottom: 2px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.terminal-input-line {
-  display: flex;
-  align-items: center;
-  margin-top: 8px;
-}
-
-.terminal-prompt {
-  color: #00ff00;
-  margin-right: 8px;
-}
-
-.terminal-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #ffffff;
-  font-family: 'Courier New', monospace;
-  font-size: 14px;
-}
-
-.terminal-input:disabled {
-  opacity: 0.5;
-}
-
 .volume-tag {
-  display: block;            /* 独占一行 */
-  margin: 6px 5px;              /* 上下间距 */
-  padding: 6px 0px;          /* 内边距，增加可点击区域 */
-  background-color: #f4f6f8;  /* 淡灰背景，更突出 */
-  border-radius: 6px;         /* 圆角 */
-  color: #409eff;             /* Element Plus 默认主题色 */
-  font-family: monospace;     /* 等宽字体，路径对齐好看 */
+  display: block;
+  /* 独占一行 */
+  margin: 6px 5px;
+  /* 上下间距 */
+  padding: 6px 0px;
+  /* 内边距，增加可点击区域 */
+  background-color: #f4f6f8;
+  /* 淡灰背景，更突出 */
+  border-radius: 6px;
+  /* 圆角 */
+  color: #409eff;
+  /* Element Plus 默认主题色 */
+  font-family: monospace;
+  /* 等宽字体，路径对齐好看 */
 }
-
 </style>

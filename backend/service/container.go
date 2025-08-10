@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strconv"
 	"time"
@@ -204,23 +205,63 @@ func (s *ContainerService) GetContainerStats(ctx context.Context, containerID st
 }
 
 // CreateExec 创建 exec 实例
-func (s *ContainerService) CreateExec(ctx context.Context, containerID string, shells []string) (types.IDResponse, error) {
+// CreateExec 选择一个可用的 shell，并返回“交互用”的 exec ID。
+// 策略：对每个候选 shell 先做一次“探测”启动（shell -c exit），
+// 成功则再创建真正交互用的 exec（只含 shell 本体，TTY + Attach 三件套）。
+func (s *ContainerService) CreateExec(ctx context.Context, containerID string, shells []string) (container.ExecCreateResponse, error) {
 	for _, shell := range shells {
-		execConfig := container.ExecOptions{
+		// 1) 探测：shell -c exit   -> 立即退出、验证该 shell 是否存在可执行
+		utils.Logger.WithContext(ctx).Infof("Creating exec instance for shell: %s", shell)
+		probeCfg := container.ExecOptions{
+			Tty:          true,
+			AttachStdout: true,
+			AttachStderr: true,
+			AttachStdin:  false, // 探测不需要 stdin
+			Cmd:          []string{shell, "-c", "exit"},
+			Env:          []string{"TERM=xterm-256color"},
+		}
+		probeID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, probeCfg)
+		if err != nil {
+			// 创建探测 exec 都失败，换下一个 shell
+			continue
+		}
+		// 启动探测 exec（不必 Attach 数据流，直接 Start 然后 Inspect exit code）
+		_ = s.dockerClient.ContainerExecStart(ctx, probeID.ID, container.ExecStartOptions{Tty: true})
+		// 立刻 Inspect 看退出码
+		running, exitCode, err := s.InspectExec(ctx, probeID.ID)
+		if err != nil {
+			// Inspect 失败也当作这个 shell 不可用
+			continue
+		}
+		if running {
+			// 理论上 'exit' 会马上退出；如果还在跑，稍等片刻再看
+			// 这里简单等一小会儿（可选）
+			time.Sleep(50 * time.Millisecond)
+			_, exitCode, _ = s.InspectExec(ctx, probeID.ID)
+		}
+		if exitCode != 0 {
+			// 127/126 等 -> 命令不存在 / 无法执行，尝试下一个 shell
+			continue
+		}
+
+		// 2) 探测通过：创建真正的“交互” exec（只运行 shell）
+		realCfg := container.ExecOptions{
+			Tty:          true,
 			AttachStdin:  true,
 			AttachStdout: true,
 			AttachStderr: true,
-			Tty:          true,
 			Cmd:          []string{shell},
+			Env:          []string{"TERM=xterm-256color"},
 		}
-
-		execID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
-		if err == nil {
-			return execID, nil
+		realID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, realCfg)
+		if err != nil {
+			// 理论上不会失败；失败就继续尝试下一个 shell
+			continue
 		}
+		return realID, nil
 	}
 
-	return types.IDResponse{}, io.ErrUnexpectedEOF
+	return container.ExecCreateResponse{}, fmt.Errorf("no valid shell found in container; tried: %v", shells)
 }
 
 // AttachExec 连接到 exec 实例
@@ -245,6 +286,27 @@ func (s *ContainerService) ResizeExec(ctx context.Context, execID string, height
 		Height: height,
 		Width:  width,
 	})
+}
+
+// InspectExec 获取 exec 状态（以通用布尔/整数返回，避免依赖具体 SDK 结构体名差异）
+func (s *ContainerService) InspectExec(ctx context.Context, execID string) (bool, int, error) {
+	inspect, err := s.dockerClient.ContainerExecInspect(ctx, execID)
+	if err != nil {
+		return false, 0, err
+	}
+	// 通过 JSON 编解码拿到常见字段，规避不同版本类型名
+	payload, err := json.Marshal(inspect)
+	if err != nil {
+		return false, 0, err
+	}
+	var parsed struct {
+		Running  bool `json:"Running"`
+		ExitCode int  `json:"ExitCode"`
+	}
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		return false, 0, err
+	}
+	return parsed.Running, parsed.ExitCode, nil
 }
 
 // ProcessLogLine 处理Docker日志流中的8字节头部

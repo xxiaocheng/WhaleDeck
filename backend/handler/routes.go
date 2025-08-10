@@ -57,7 +57,7 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 			containers.GET("/:id/logs", h.GetContainerLogsTail)
 			containers.GET("/:id/logs/stream", h.StreamContainerLogs)
 			containers.GET("/:id/stats", h.GetContainerStats)
-			containers.POST("/:id/terminal", h.HandleTerminal)
+			containers.GET("/:id/terminal", h.HandleTerminal)
 		}
 
 		// 镜像 API
