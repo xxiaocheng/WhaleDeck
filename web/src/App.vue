@@ -19,31 +19,31 @@
         >
           <el-menu-item index="/dashboard">
             <el-icon><Monitor /></el-icon>
-            <span>总览</span>
+            <span>{{ $t('nav.dashboard') }}</span>
           </el-menu-item>
           <el-menu-item index="/projects">
             <el-icon><FolderOpened /></el-icon>
-            <span>项目</span>
+            <span>{{ $t('nav.projects') }}</span>
           </el-menu-item>
           <el-menu-item index="/containers">
             <el-icon><Box /></el-icon>
-            <span>容器</span>
+            <span>{{ $t('nav.containers') }}</span>
           </el-menu-item>
           <el-menu-item index="/images">
             <el-icon><Files /></el-icon>
-            <span>镜像</span>
+            <span>{{ $t('nav.images') }}</span>
           </el-menu-item>
           <el-menu-item index="/networks">
             <el-icon><Connection /></el-icon>
-            <span>网络</span>
+            <span>{{ $t('nav.networks') }}</span>
           </el-menu-item>
           <el-menu-item index="/volumes">
             <el-icon><Folder /></el-icon>
-            <span>数据卷</span>
+            <span>{{ $t('nav.volumes') }}</span>
           </el-menu-item>
           <el-menu-item index="/settings">
             <el-icon><Setting /></el-icon>
-            <span>设置</span>
+            <span>{{ $t('nav.settings') }}</span>
           </el-menu-item>
         </el-menu>
       </el-aside>
@@ -55,6 +55,10 @@
             <h3>{{ pageTitle }}</h3>
           </div>
           <div class="header-actions">
+            <el-select v-model="currentLang" size="small" style="width: 120px" @change="onLangChange">
+              <el-option :label="$t('lang.zh')" value="zh-CN" />
+              <el-option :label="$t('lang.en')" value="en-US" />
+            </el-select>
             <!-- <el-badge :value="notifications" class="notification-badge">
               <el-icon size="18"><Bell /></el-icon>
             </el-badge> -->
@@ -66,7 +70,8 @@
                 <el-icon><ArrowDown /></el-icon>
               </span>
               <template #dropdown>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>              </template>
+                <el-dropdown-item command="logout">{{ $t('nav.logout') }}</el-dropdown-item>
+              </template>
             </el-dropdown>
           </div>
         </el-header>
@@ -84,21 +89,23 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from './stores/auth.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { getLang, setLang, t as $t } from './utils/i18n'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const notifications = ref(0)
+const currentLang = ref(getLang())
 
 const pageTitle = computed(() => {
   const titles = {
-    '/dashboard': '总览',
-    '/containers': '容器管理',
-    '/images': '镜像管理',
-    '/projects': '项目管理',
-    '/networks': '网络管理',
-    '/volumes': '数据卷管理',
-    '/settings': '系统设置'
+    '/dashboard': $t('nav.dashboard'),
+    '/containers': $t('nav.containers'),
+    '/images': $t('nav.images'),
+    '/projects': $t('nav.projects'),
+    '/networks': $t('nav.networks'),
+    '/volumes': $t('nav.volumes'),
+    '/settings': $t('nav.settings')
   }
   return titles[route.path] || 'WhaleDeck'
 })
@@ -106,19 +113,24 @@ const pageTitle = computed(() => {
 const handleCommand = async (command) => {
   if (command === 'logout') {
     try {
-      await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+      await ElMessageBox.confirm($t('common.confirm'), $t('nav.logout'), {
         type: 'warning'
       })
       
       authStore.logout()
-      ElMessage.success('已退出登录')
+      ElMessage.success($t('nav.logout'))
       router.push('/login')
     } catch (error) {
       // 用户取消
     }
   } else if (command === 'profile') {
-    ElMessage.info('个人信息功能开发中...')
+    ElMessage.info($t('common.operationFailed'))
   }
+}
+
+const onLangChange = async (val) => {
+  await setLang(val)
+  location.reload()
 }
 </script>
 

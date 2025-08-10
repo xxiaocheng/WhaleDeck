@@ -7,14 +7,14 @@
           <div class="card-content">
             <div class="card-icon status-icon">
               <el-icon size="32" :color="getStatusColor(summary.status)">
-                <SuccessFilled v-if="summary.status === '良好'" />
-                <WarningFilled v-else-if="summary.status === '警告'" />
+                <SuccessFilled v-if="summary.status === 'healthy'" />
+                <WarningFilled v-else-if="summary.status === 'unhealthy'" />
                 <CircleCloseFilled v-else />
               </el-icon>
             </div>
             <div class="card-info">
-              <div class="card-title">系统状态</div>
-              <div class="card-value">{{ summary.status || '检查中' }}</div>
+              <div class="card-title">{{ $t('dashboard.systemStatus') }}</div>
+              <div class="card-value">{{ summary.status || $t('dashboard.checking') }}</div>
             </div>
           </div>
         </el-card>
@@ -27,11 +27,11 @@
               <el-icon size="32" color="#3498db"><FolderOpened /></el-icon>
             </div>
             <div class="card-info">
-              <div class="card-title">项目</div>
+              <div class="card-title">{{ $t('dashboard.projects') }}</div>
               <div class="card-value">
                 {{ summary.projectsRunning || 0 }} / {{ summary.projectsTotal || 0 }}
               </div>
-              <div class="card-desc">运行中 / 总数</div>
+              <div class="card-desc">{{ $t('dashboard.runningTotal') }}</div>
             </div>
           </div>
         </el-card>
@@ -44,11 +44,11 @@
               <el-icon size="32" color="#2ecc71"><Box /></el-icon>
             </div>
             <div class="card-info">
-              <div class="card-title">容器</div>
+              <div class="card-title">{{ $t('dashboard.containers') }}</div>
               <div class="card-value">
                 {{ summary.containersRunning || 0 }} / {{ summary.containersTotal || 0 }}
               </div>
-              <div class="card-desc">运行中 / 总数</div>
+              <div class="card-desc">{{ $t('dashboard.runningTotal') }}</div>
             </div>
           </div>
         </el-card>
@@ -61,7 +61,7 @@
               <el-icon size="32" color="#e67e22"><Files /></el-icon>
             </div>
             <div class="card-info">
-              <div class="card-title">镜像</div>
+              <div class="card-title">{{ $t('dashboard.images') }}</div>
               <div class="card-value">{{ summary.imagesTotal || 0 }}</div>
               <div class="card-desc">{{ formatBytes(summary.imagesSize || 0) }}</div>
             </div>
@@ -76,11 +76,11 @@
         <el-card class="chart-card">
           <template #header>
             <div class="chart-header">
-              <span>资源监控</span>
+              <span>{{ $t('dashboard.resourceMonitor') }}</span>
               <el-tabs v-model="activeTab" @tab-change="handleTabChange">
-                <el-tab-pane label="CPU" name="cpu"></el-tab-pane>
-                <el-tab-pane label="内存" name="memory"></el-tab-pane>
-                <el-tab-pane label="网络" name="network"></el-tab-pane>
+                <el-tab-pane :label="$t('container.cpu')" name="cpu"></el-tab-pane>
+                <el-tab-pane :label="$t('container.memory')" name="memory"></el-tab-pane>
+                <el-tab-pane :label="$t('container.network')" name="network"></el-tab-pane>
               </el-tabs>
             </div>
           </template>
@@ -102,10 +102,10 @@
       <el-col :span="12">
         <el-card>
           <template #header>
-            <span>最近的容器</span>
+            <span>{{ $t('dashboard.recentContainers') }}</span>
           </template>
-          <div v-if="recentContainers.length === 0" class="empty-state">
-            <el-empty description="暂无容器" />
+            <div v-if="recentContainers.length === 0" class="empty-state">
+            <el-empty :description="$t('dashboard.noContainers')" />
           </div>
           <div v-else>
             <div
@@ -130,16 +130,16 @@
                   type="success"
                   size="small"
                   @click="startContainer(container.id)"
-                >
-                  启动
+                  >
+                    {{ $t('dashboard.start') }}
                 </el-button>
                 <el-button
                   v-else
                   type="warning"
                   size="small"
                   @click="stopContainer(container.id)"
-                >
-                  停止
+                  >
+                    {{ $t('dashboard.stop') }}
                 </el-button>
               </div>
             </div>
@@ -150,10 +150,10 @@
       <el-col :span="12">
         <el-card>
           <template #header>
-            <span>最近的项目</span>
+            <span>{{ $t('dashboard.recentProjects') }}</span>
           </template>
-          <div v-if="recentProjects.length === 0" class="empty-state">
-            <el-empty description="暂无项目" />
+            <div v-if="recentProjects.length === 0" class="empty-state">
+            <el-empty :description="$t('dashboard.noProjects')" />
           </div>
           <div v-else>
             <div
@@ -171,7 +171,7 @@
                     {{ project.status }}
                   </el-tag>
                   <span class="project-containers">
-                    {{ project.runningCount }}/{{ project.containerCount }} 个容器
+                    {{ $t('project.containersRunning', { running: project.runningCount, total: project.containerCount }) }}
                   </span>
                 </div>
               </div>
@@ -203,6 +203,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { t as $t } from '@/utils/i18n'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { LineChart } from 'echarts/charts'
@@ -262,7 +263,7 @@ const chartOption = computed(() => {
     type: 'value',
     min: 0,
     axisLabel: {
-      formatter: `{value}${unit}`
+      formatter: (val) => `${val}${unit}`
     }
   }
   if (activeTab.value === 'memory') {
@@ -290,7 +291,7 @@ const chartOption = computed(() => {
     series: isNetwork
       ? [
           {
-            name: '下行 (Rx)',
+            name: $t('dashboard.rx'),
             type: 'line',
             data: chartData.value.networkRx,
             smooth: true,
@@ -298,7 +299,7 @@ const chartOption = computed(() => {
             lineStyle: { color: '#3498db' }
           },
           {
-            name: '上行 (Tx)',
+            name: $t('dashboard.tx'),
             type: 'line',
             data: chartData.value.networkTx,
             smooth: true,
@@ -308,7 +309,7 @@ const chartOption = computed(() => {
         ]
       : [
           {
-            name: activeTab.value === 'cpu' ? 'CPU 使用率' : '内存使用率',
+            name: activeTab.value === 'cpu' ? $t('dashboard.cpuUsage') : $t('dashboard.memoryUsage'),
             type: 'line',
             data: data,
             smooth: true,
@@ -328,9 +329,8 @@ const chartOption = computed(() => {
 // 方法
 const getStatusColor = (status) => {
   switch (status) {
-    case '良好': return '#2ecc71'
-    case '警告': return '#f39c12'
-    case '错误': return '#e74c3c'
+    case 'healthy': return '#2ecc71'
+    case 'unhealthy': return '#f39c12'
     default: return '#95a5a6'
   }
 }
@@ -350,44 +350,44 @@ const handleTabChange = (tabName) => {
 const startContainer = async (id) => {
   try {
     await apiStartContainer(id)
-    ElMessage.success('容器启动成功')
+    ElMessage.success($t('container.startSuccess'))
     await dockerStore.fetchContainers()
     await dockerStore.fetchSummary()
   } catch (error) {
-    ElMessage.error('容器启动失败: ' + error.message)
+    ElMessage.error($t('common.operationFailed') + ': ' + error.message)
   }
 }
 
 const stopContainer = async (id) => {
   try {
     await apiStopContainer(id)
-    ElMessage.success('容器停止成功')
+    ElMessage.success($t('container.stopSuccess'))
     await dockerStore.fetchContainers()
     await dockerStore.fetchSummary()
   } catch (error) {
-    ElMessage.error('容器停止失败: ' + error.message)
+    ElMessage.error($t('common.operationFailed') + ': ' + error.message)
   }
 }
 
 const startProject = async (name) => {
   try {
     await apiStartProject(name)
-    ElMessage.success('项目启动成功')
+    ElMessage.success($t('project.startSuccess'))
     await dockerStore.fetchProjects()
     await dockerStore.fetchSummary()
   } catch (error) {
-    ElMessage.error('项目启动失败: ' + error.message)
+    ElMessage.error($t('project.startFailed', { msg: error.message }))
   }
 }
 
 const stopProject = async (name) => {
   try {
     await apiStopProject(name)
-    ElMessage.success('项目停止成功')
+    ElMessage.success($t('project.stopSuccess'))
     await dockerStore.fetchProjects()
     await dockerStore.fetchSummary()
   } catch (error) {
-    ElMessage.error('项目停止失败: ' + error.message)
+    ElMessage.error($t('project.stopFailed', { msg: error.message }))
   }
 }
 

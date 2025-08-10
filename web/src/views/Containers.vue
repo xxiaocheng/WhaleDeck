@@ -6,13 +6,13 @@
         <el-icon>
           <Plus />
         </el-icon>
-        创建容器
+        {{ $t('container.create') }}
       </el-button>
       <el-button @click="refreshContainers">
         <el-icon>
           <Refresh />
         </el-icon>
-        刷新
+        {{ $t('common.refresh') }}
       </el-button>
     </div>
 
@@ -21,7 +21,7 @@
       <el-table :data="containers" v-loading="loading" style="width: 100%" @selection-change="handleSelectionChange">
         <el-table-column type="selection" width="55" />
 
-        <el-table-column label="状态" width="80">
+        <el-table-column :label="$t('common.status')" width="80">
           <template #default="scope">
             <el-tooltip :content="scope.row.status" placement="top">
               <div class="status-indicator">
@@ -34,10 +34,10 @@
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="容器ID" prop="id" min-width="150" />
+        <el-table-column :label="$t('container.id')" prop="id" min-width="150" />
 
 
-        <el-table-column label="容器名称" prop="name" min-width="150">
+        <el-table-column :label="$t('container.name')" prop="name" min-width="150">
           <template #default="scope">
             <el-button type="text" @click="showContainerDetails(scope.row)">
               {{ scope.row.name }}
@@ -45,16 +45,16 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="镜像" prop="image" min-width="200" />
-        <el-table-column label="状态" prop="status" min-width="200" />
+        <el-table-column :label="$t('image.name')" prop="image" min-width="200" />
+        <el-table-column :label="$t('common.status')" prop="status" min-width="200" />
 
-        <el-table-column label="创建时间" width="200">
+        <el-table-column :label="$t('common.createdAt')" width="200">
           <template #default="scope">
             {{ formatTime(scope.row.created) }}
           </template>
         </el-table-column>
 
-        <el-table-column label="端口" min-width="120">
+        <el-table-column :label="$t('common.ports')" min-width="120">
           <template #default="scope">
             <div v-if="scope.row.ports && scope.row.ports.length > 0">
               <el-tag v-for="port in scope.row.ports.slice(0, 2)" :key="port.containerPort" size="small"
@@ -70,22 +70,22 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column :label="$t('common.actions')" width="240" fixed="right">
           <template #default="scope">
             <el-button-group>
               <el-button v-if="scope.row.state !== 'running'" type="success" size="small"
                 @click="startContainer(scope.row)">
-                启动
+                {{ $t('container.start') }}
               </el-button>
               <el-button v-if="scope.row.state === 'running'" type="warning" size="small"
                 @click="stopContainer(scope.row)">
-                停止
+                {{ $t('container.stop') }}
               </el-button>
               <el-button type="info" size="small" @click="restartContainer(scope.row)">
-                重启
+                {{ $t('container.restart') }}
               </el-button>
               <el-button type="danger" size="small" @click="deleteContainer(scope.row)">
-                删除
+                {{ $t('container.delete') }}
               </el-button>
             </el-button-group>
           </template>
@@ -94,87 +94,85 @@
     </el-card>
 
     <!-- 创建容器对话框 -->
-    <el-dialog v-model="showCreateDialog" title="创建容器" width="600px" @close="resetCreateForm">
+    <el-dialog v-model="showCreateDialog" :title="$t('container.create')" width="600px" @close="resetCreateForm">
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px">
-        <el-form-item label="容器名称" prop="name">
-          <el-input v-model="createForm.name" placeholder="输入容器名称" />
+        <el-form-item :label="$t('container.name')" prop="name">
+          <el-input v-model="createForm.name" :placeholder="$t('container.name')" />
         </el-form-item>
 
-        <el-form-item label="镜像" prop="image">
-          <el-select v-model="createForm.image" placeholder="选择镜像" style="width: 100%" filterable>
+        <el-form-item :label="$t('image.name')" prop="image">
+          <el-select v-model="createForm.image" :placeholder="$t('image.name')" style="width: 100%" filterable>
             <el-option v-for="image in availableImages" :key="image.id" :label="image.label" :value="image.value" />
           </el-select>
         </el-form-item>
 
-        <el-form-item label="端口映射">
+        <el-form-item :label="$t('common.ports')">
           <div class="port-mappings">
             <div v-for="(port, index) in createForm.ports" :key="index" class="port-mapping">
-              <el-input v-model="port.host" placeholder="主机端口" style="width: 120px;" />
+              <el-input v-model="port.host" :placeholder="$t('form.hostPort')" style="width: 120px;" />
               <span class="port-separator">:</span>
-              <el-input v-model="port.container" placeholder="容器端口" style="width: 120px;" />
+              <el-input v-model="port.container" :placeholder="$t('form.containerPort')" style="width: 120px;" />
               <el-button type="danger" size="small" @click="removePortMapping(index)"
                 :disabled="createForm.ports.length === 1">
-                删除
+                {{ $t('common.delete') }}
               </el-button>
             </div>
             <el-button type="text" @click="addPortMapping">
               <el-icon>
                 <Plus />
               </el-icon>
-              添加端口映射
+              {{ $t('form.addPortMapping') }}
             </el-button>
           </div>
         </el-form-item>
 
-        <el-form-item label="环境变量">
+        <el-form-item :label="$t('form.envVars')">
           <div class="env-variables">
             <div v-for="(env, index) in createForm.environment" :key="index" class="env-variable">
-              <el-input v-model="env.key" placeholder="变量名" style="width: 150px;" />
+              <el-input v-model="env.key" :placeholder="$t('form.key')" style="width: 150px;" />
               <span>=</span>
-              <el-input v-model="env.value" placeholder="变量值" style="width: 200px;" />
-              <el-button type="danger" size="small" @click="removeEnvVariable(index)">
-                删除
-              </el-button>
+              <el-input v-model="env.value" :placeholder="$t('form.value')" style="width: 200px;" />
+              <el-button type="danger" size="small" @click="removeEnvVariable(index)">{{ $t('common.delete') }}</el-button>
             </div>
             <el-button type="text" @click="addEnvVariable">
               <el-icon>
                 <Plus />
               </el-icon>
-              添加环境变量
+              {{ $t('form.addEnvVar') }}
             </el-button>
           </div>
         </el-form-item>
         <!-- 挂载卷（多个），格式：/host/path:/container/path[:ro] -->
-        <el-form-item label="挂载卷">
+        <el-form-item :label="$t('common.volumes')">
           <div class="volumes">
             <div v-for="(v, idx) in createForm.volumes" :key="idx" class="volume-item">
               <el-input v-model="createForm.volumes[idx]" placeholder="/data:/var/www[:ro]" style="width: 360px;" />
               <el-button type="danger" size="small" class="ml-2" @click="removeVolume(idx)"
-                :disabled="createForm.volumes.length === 1">删除</el-button>
+                :disabled="createForm.volumes.length === 1">{{ $t('common.delete') }}</el-button>
             </div>
             <el-button type="text" @click="addVolume">
               <el-icon>
                 <Plus />
               </el-icon>
-              添加挂载卷
+              {{ $t('common.volumes') }}
             </el-button>
           </div>
         </el-form-item>
 
         <!-- 执行命令 -->
-        <el-form-item label="执行命令">
-          <el-input v-model="createForm.command" placeholder="输入完整命令，例如: sh -c 'echo hello'" clearable />
+        <el-form-item :label="$t('common.command')">
+          <el-input v-model="createForm.command" :placeholder="$t('container.shellPlaceholder')" clearable />
         </el-form-item>
 
-        <el-form-item label="重启策略">
+        <el-form-item :label="$t('form.restartPolicy')">
           <el-select v-model="createForm.restartPolicy">
-            <el-option label="总是重启" value="always" />
-            <el-option label="不重启" value="no" />
-            <el-option label="除非停止" value="unless-stopped" />
-            <el-option label="失败时重启" value="on-failure" />
+            <el-option :label="$t('container.restartAlways')" value="always" />
+            <el-option :label="$t('container.restartNo')" value="no" />
+            <el-option :label="$t('container.restartUnlessStopped')" value="unless-stopped" />
+            <el-option :label="$t('container.restartOnFailure')" value="on-failure" />
           </el-select>
         </el-form-item>
-        <el-form-item label="立即启动">
+        <el-form-item :label="$t('form.runNow')">
           <el-switch v-model="createForm.runNow" />
         </el-form-item>
       </el-form>
@@ -182,47 +180,47 @@
 
 
       <template #footer>
-        <el-button @click="showCreateDialog = false">取消</el-button>
+        <el-button @click="showCreateDialog = false">{{ $t('common.cancel') }}</el-button>
         <el-button type="primary" @click="createContainer" :loading="creating">
-          创建
+          {{ $t('common.ok') }}
         </el-button>
       </template>
     </el-dialog>
 
     <!-- 容器详情对话框 -->
-    <el-dialog v-model="showDetailsDialog" :title="`容器详情 - ${selectedContainer?.name}`" width="800px"
+    <el-dialog v-model="showDetailsDialog" :title="$t('container.details') + ' - ' + (selectedContainer?.name || '')" width="800px"
       @close="cleanupOnClose">
       <el-tabs v-model="activeDetailsTab">
-        <el-tab-pane label="基本信息" name="info">
+        <el-tab-pane :label="$t('common.info')" name="info">
           <div v-if="selectedContainer" class="container-details">
             <el-descriptions :column="2" border>
-              <el-descriptions-item label="容器ID">
+              <el-descriptions-item :label="$t('container.id')">
                 {{ selectedContainer.id }}
               </el-descriptions-item>
-              <el-descriptions-item label="容器名称">
+              <el-descriptions-item :label="$t('container.name')">
                 {{ selectedContainer.name }}
               </el-descriptions-item>
-              <el-descriptions-item label="镜像">
+              <el-descriptions-item :label="$t('image.name')">
                 {{ selectedContainer.image }}
               </el-descriptions-item>
-              <el-descriptions-item label="状态">
+              <el-descriptions-item :label="$t('common.status')">
                 <el-tag :type="selectedContainer.state === 'running' ? 'success' : 'info'">
                   {{ selectedContainer.state }}
                 </el-tag>
               </el-descriptions-item>
-              <el-descriptions-item label="创建时间" :span="2">
+              <el-descriptions-item :label="$t('common.createdAt')" :span="2">
                 {{ formatTime(selectedContainer.created) }}
               </el-descriptions-item>
               <!--  端口映射-->
-              <el-descriptions-item label="端口映射" :span="2">
+              <el-descriptions-item :label="$t('common.ports')" :span="2">
                 <el-tag v-for="port in selectedContainer.ports" :key="port.containerPort" size="small" class="port-tag">
                   {{ port.hostIp }}:{{ port.hostPort }}:{{ port.containerPort }}/{{ port.protocol }}
                 </el-tag>
               </el-descriptions-item>
-              <el-descriptions-item label="执行命令" :span="2">
+              <el-descriptions-item :label="$t('common.command')" :span="2">
                 {{ selectedContainer.command }}
               </el-descriptions-item>
-              <el-descriptions-item label="挂载卷" :span="2">
+              <el-descriptions-item :label="$t('common.volumes')" :span="2">
                 <el-tag v-for="volume in selectedContainer.mounts" :key="volume.source" size="small" class="volume-tag">
                   {{ volume.Source }}:{{ volume.Destination }}:{{ volume.RW ? 'rw' : 'ro' }}
                 </el-tag>
@@ -231,52 +229,52 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="日志" name="logs">
+        <el-tab-pane :label="$t('container.logs')" name="logs">
           <div class="logs-container">
             <div class="logs-toolbar">
               <el-button size="small" @click="refreshLogs">
                 <el-icon>
                   <Refresh />
                 </el-icon>
-                刷新
+                {{ $t('common.refresh') }}
               </el-button>
               <el-button size="small" @click="toggleFollowLogs" :type="followingLogs ? 'danger' : 'success'">
                 <el-icon>
                   <VideoPlay v-if="!followingLogs" />
                   <VideoPause v-else />
                 </el-icon>
-                {{ followingLogs ? '停止跟踪' : '跟踪日志' }}
+                {{ followingLogs ? $t('container.stopFollow') : $t('container.follow') }}
               </el-button>
               <el-button size="small" @click="clearLogs">
                 <el-icon>
                   <Delete />
                 </el-icon>
-                清空
+                {{ $t('container.clear') }}
               </el-button>
               <!-- 下拉选择出发refreshLogs -->
               <el-select v-model="logTail" size="small" style="width: 100px;" @change="refreshLogs">
-                <el-option label="10行" value="10" />
-                <el-option label="50行" value="50" />
-                <el-option label="100行" value="100" />
-                <el-option label="200行" value="200" />
-                <el-option label="500行" value="500" />
-                <el-option label="全部" value="all" />
+                <el-option :label="'10' + $t('common.lines')" value="10" />
+                <el-option :label="'50' + $t('common.lines')" value="50" />
+                <el-option :label="'100' + $t('common.lines')" value="100" />
+                <el-option :label="'200' + $t('common.lines')" value="200" />
+                <el-option :label="'500' + $t('common.lines')" value="500" />
+                <el-option :label="$t('common.all')" value="all" />
               </el-select>
             </div>
             <div class="logs-content" ref="logsContainer">
               <pre v-if="containerLogs" class="logs-text">{{ containerLogs }}</pre>
-              <div v-else class="no-logs">暂无日志</div>
+              <div v-else class="no-logs">{{ $t('container.noLogs') }}</div>
             </div>
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="资源监控" name="stats">
+        <el-tab-pane :label="$t('container.stats')" name="stats">
           <div class="stats-container">
             <el-row :gutter="20">
               <el-col :span="12">
                 <el-card>
                   <div class="stat-header">
-                    <div class="stat-label">CPU 使用率</div>
+                    <div class="stat-label">{{ $t('dashboard.cpuUsage') }}</div>
                     <div class="stat-value">{{ containerStats.cpu?.toFixed(2) || 0 }}%</div>
                   </div>
                   <v-chart class="stat-chart" :option="cpuChartOption" autoresize />
@@ -285,7 +283,7 @@
               <el-col :span="12">
                 <el-card>
                   <div class="stat-header">
-                    <div class="stat-label">内存使用量</div>
+                    <div class="stat-label">{{ $t('dashboard.memoryUsage') }}</div>
                     <div class="stat-value">{{ formatBytes(containerStats.memory) }}</div>
                   </div>
                   <v-chart class="stat-chart" :option="memChartOption" autoresize />
@@ -295,27 +293,27 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="控制台" name="terminal" v-if="selectedContainer?.state === 'running'">
+        <el-tab-pane :label="$t('container.terminal')" name="terminal" v-if="selectedContainer?.state === 'running'">
           <div class="terminal-container">
             <div class="terminal-toolbar">
-              <el-input v-model="terminalShell" size="small" placeholder="Shell命令(可选) 如 /bin/bash 或 sh" clearable :disabled="terminalConnected" style="width: 260px;" />
+              <el-input v-model="terminalShell" size="small" :placeholder="$t('container.shellPlaceholder')" clearable :disabled="terminalConnected" style="width: 260px;" />
               <el-button size="small" @click="connectTerminal" :disabled="terminalConnected">
                 <el-icon>
                   <Connection />
                 </el-icon>
-                {{ terminalConnected ? '已连接' : '连接终端' }}
+                {{ terminalConnected ? $t('container.connected') : $t('container.connect') }}
               </el-button>
               <el-button size="small" @click="disconnectTerminal" :disabled="!terminalConnected">
                 <el-icon>
                   <Close />
                 </el-icon>
-                断开连接
+                {{ $t('container.disconnect') }}
               </el-button>
               <el-button size="small" @click="clearTerminal">
                 <el-icon>
                   <Delete />
                 </el-icon>
-                清屏
+                {{ $t('container.clear') }}
               </el-button>
             </div>
             <div class="terminal-content" ref="terminalContainer"></div>
@@ -358,6 +356,7 @@ import {
   getImages
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { t as $t } from '@/utils/i18n'
 
 const dockerStore = useDockerStore()
 
@@ -422,15 +421,15 @@ const createFormRef = ref()
 
 const createRules = {
   name: [
-    { required: true, message: '请输入容器名称', trigger: 'blur' }
+    { required: true, message: $t('form.required'), trigger: 'blur' }
   ],
   image: [
-    { required: true, message: '请输入镜像名称', trigger: 'blur' }
+    { required: true, message: $t('form.required'), trigger: 'blur' }
   ],
   volumes: [{
     validator: (_, __, cb) => {
       const bad = createForm.volumes.some(v => v && !v.includes(':'))
-      bad ? cb(new Error('挂载卷需为 /host:/container 形式')) : cb()
+      bad ? cb(new Error($t('container.volumeFormatError'))) : cb()
     },
     trigger: 'blur'
   }]
@@ -488,7 +487,7 @@ const loadAvailableImages = async () => {
     })
   } catch (error) {
     console.error('Failed to load images:', error)
-    ElMessage.error('加载镜像列表失败')
+    ElMessage.error($t('common.operationFailed'))
     availableImages.value = []
   }
 }
@@ -507,11 +506,11 @@ const formatTime = (timestamp) => fmtTime(timestamp)
 const startContainer = async (container) => {
   try {
     await apiStartContainer(container.id)
-    ElMessage.success(`容器 ${container.name} 启动成功`)
+    ElMessage.success($t('container.startSuccess'))
     await refreshContainers()
   } catch (error) {
     if (!error.__shown) {
-      ElMessage.error(error.normalizedMessage || '操作失败')
+      ElMessage.error(error.normalizedMessage || $t('common.operationFailed'))
     }
   }
 }
@@ -519,11 +518,11 @@ const startContainer = async (container) => {
 const stopContainer = async (container) => {
   try {
     await apiStopContainer(container.id)
-    ElMessage.success(`容器 ${container.name} 停止成功`)
+    ElMessage.success($t('container.stopSuccess'))
     await refreshContainers()
   } catch (error) {
     if (!error.__shown) {
-      ElMessage.error(error.normalizedMessage || '操作失败')
+      ElMessage.error(error.normalizedMessage || $t('common.operationFailed'))
     }
   }
 }
@@ -531,11 +530,11 @@ const stopContainer = async (container) => {
 const restartContainer = async (container) => {
   try {
     await apiRestartContainer(container.id)
-    ElMessage.success(`容器 ${container.name} 重启成功`)
+    ElMessage.success($t('container.restartSuccess'))
     await refreshContainers()
   } catch (error) {
     if (!error.__shown) {
-      ElMessage.error(error.normalizedMessage || '操作失败')
+      ElMessage.error(error.normalizedMessage || $t('common.operationFailed'))
     }
   }
 }
@@ -543,23 +542,23 @@ const restartContainer = async (container) => {
 const deleteContainer = async (container) => {
   try {
     await ElMessageBox.confirm(
-      `确定要删除容器 "${container.name}" 吗？此操作不可恢复。`,
-      '确认删除',
+      $t('container.confirmDelete', { name: container.name }),
+      $t('common.confirm'),
       {
-        confirmButtonText: '删除',
-        cancelButtonText: '取消',
+        confirmButtonText: $t('common.delete'),
+        cancelButtonText: $t('common.cancel'),
         type: 'warning'
       }
     )
 
     const force = container.state === 'running'
     await apiDeleteContainer(container.id, force)
-    ElMessage.success(`容器 ${container.name} 删除成功`)
+    ElMessage.success($t('container.deleteSuccess'))
     await refreshContainers()
   } catch (error) {
     if (error !== 'cancel') {
       if (!error.__shown) {
-        ElMessage.error(error.normalizedMessage || '操作失败')
+        ElMessage.error(error.normalizedMessage || $t('common.operationFailed'))
       }
     }
   }
@@ -639,13 +638,13 @@ const createContainer = async () => {
     }
 
     await apiCreateContainer(containerData)
-    ElMessage.success('容器创建成功')
+    ElMessage.success($t('container.createSuccess'))
     showCreateDialog.value = false
     resetCreateForm()
     await refreshContainers()
   } catch (error) {
     if (!error.__shown) {
-      ElMessage.error(error.normalizedMessage || '操作失败')
+      ElMessage.error(error.normalizedMessage || $t('common.operationFailed'))
     }
   } finally {
     creating.value = false
@@ -694,7 +693,7 @@ const refreshLogs = async () => {
     })
   } catch (error) {
     console.error('Failed to load logs:', error)
-    containerLogs.value = '加载日志失败'
+    containerLogs.value = $t('common.operationFailed')
   }
 }
 
@@ -737,7 +736,7 @@ const startFollowingLogs = () => {
     },
     (err) => {
       console.error('WebSocket error', err)
-      ElMessage.error('WebSocket连接错误')
+      ElMessage.error($t('error.networkError'))
       stopFollowingLogs()
     },
     () => {
@@ -845,7 +844,7 @@ const connectTerminal = () => {
         terminalWebSocket.value.send(payload)
       } catch {}
     }
-    xterm.writeln('\x1b[36m连接到容器终端...\x1b[0m')
+    xterm.writeln('\x1b[36m' + $t('container.connect') + '...\x1b[0m')
   }
 
   terminalWebSocket.value.onmessage = (event) => {
@@ -858,7 +857,7 @@ const connectTerminal = () => {
         } else if (msg.type === 'error') {
           xterm.write(`\r\n\x1b[31m${String(msg.data ?? '')}\x1b[0m\r\n`)
           // 弹窗并断开，标记失败
-          ElMessage.error(String(msg.data || '终端连接失败'))
+          ElMessage.error(String(msg.data || $t('common.operationFailed')))
           disconnectTerminal()
         } else if (msg.type === 'system') {
           xterm.write(`\r\n\x1b[36m${String(msg.data ?? '')}\x1b[0m\r\n`)
@@ -873,13 +872,13 @@ const connectTerminal = () => {
 
   terminalWebSocket.value.onclose = () => {
     terminalConnected.value = false
-    if (xterm) xterm.writeln('\r\n\x1b[36m终端连接已断开\x1b[0m')
+    if (xterm) xterm.writeln('\r\n\x1b[36m' + $t('container.disconnect') + '\x1b[0m')
     terminalWebSocket.value = null
   }
 
   terminalWebSocket.value.onerror = (error) => {
     console.error('Terminal WebSocket error:', error)
-    if (xterm) xterm.writeln('\r\n\x1b[31m终端连接错误\x1b[0m')
+    if (xterm) xterm.writeln('\r\n\x1b[31m' + $t('error.networkError') + '\x1b[0m')
     terminalConnected.value = false
     terminalWebSocket.value = null
   }

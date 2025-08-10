@@ -1,3 +1,4 @@
+
 # WhaleDeck - Docker 管理面板
 
 一个现代化的 Docker 管理面板，提供清晰、美观的 Web 界面来管理 Docker 容器、镜像、项目（Compose）、网络和数据卷。
@@ -203,6 +204,27 @@ WhaleDeck 需要访问 Docker Socket (`/var/run/docker.sock`) 来管理 Docker�
 2. 不要暴露到公网，除非配置了适当的认证和加密
 3. 定期更新到最新版本
 4. 监控容器日志以发现异常活动
+
+
+### 国际化（i18n）
+
+前端基于 `vue-i18n@9` 实现中英双语，默认中文；支持切换并持久化。
+
+- 语言切换：在应用右上角选择 `中文 / English`
+- 持久化：语言保存至 `localStorage: lang`
+- 文案位置：`web/src/locales/{zh-CN,en-US}/index.ts`
+- 懒加载：切换语言时按需加载对应语言包
+- 路由标题：`meta.titleKey` + 自动设置 `document.title`
+
+开发指令：
+
+```bash
+cd web
+npm run dev
+npm run i18n:scan # 扫描未国际化中文，输出 i18n-report.json
+```
+
+更多细节见 `web/docs/i18n-migration.md`。
 
 ## 贡献
 

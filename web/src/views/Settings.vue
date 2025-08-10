@@ -1,36 +1,36 @@
 <template>
   <div class="settings">
     <el-tabs v-model="activeTab">
-      <el-tab-pane label="镜像源管理" name="registries">
+      <el-tab-pane :label="$t('registry.manage')" name="registries">
         <div class="registries-section">
           <div class="toolbar">
             <el-button type="primary" @click="showCreateRegistryDialog = true">
               <el-icon><Plus /></el-icon>
-              添加镜像源
+              {{ $t('registry.add') }}
             </el-button>
             <el-button @click="refreshRegistries">
               <el-icon><Refresh /></el-icon>
-              刷新
+              {{ $t('common.refresh') }}
             </el-button>
           </div>
 
           <el-card>
             <el-table :data="registries" v-loading="loading" style="width: 100%">
-              <el-table-column label="名称" prop="name" min-width="150" />
-              <el-table-column label="地址" prop="url" min-width="250" />
-              <el-table-column label="用户名" prop="username" width="150" />
-              <el-table-column label="默认" width="80">
+              <el-table-column :label="$t('registry.name')" prop="name" min-width="150" />
+              <el-table-column :label="$t('registry.url')" prop="url" min-width="250" />
+              <el-table-column :label="$t('registry.username')" prop="username" width="150" />
+              <el-table-column :label="$t('registry.isDefault')" width="80">
                 <template #default="scope">
-                  <el-tag v-if="scope.row.isDefault" type="success">是</el-tag>
+                  <el-tag v-if="scope.row.isDefault" type="success">{{ $t('common.yes') }}</el-tag>
                   <span v-else>-</span>
                 </template>
               </el-table-column>
-              <el-table-column label="创建时间" width="200">
+              <el-table-column :label="$t('registry.createdAt')" width="200">
                 <template #default="scope">
                   {{ formatTime(scope.row.created) }}
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="160" fixed="right">
+              <el-table-column :label="$t('common.actions')" width="160" fixed="right">
                 <template #default="scope">
                   <el-button-group>
                     <el-button
@@ -38,7 +38,7 @@
                       size="small"
                       @click="editRegistry(scope.row)"
                     >
-                      编辑
+                      {{ $t('registry.edit') }}
                     </el-button>
                     <el-button
                       type="danger"
@@ -46,7 +46,7 @@
                       @click="deleteRegistry(scope.row)"
                       :disabled="scope.row.id === '1'"
                     >
-                      删除
+                      {{ $t('common.delete') }}
                     </el-button>
                   </el-button-group>
                 </template>
@@ -56,68 +56,68 @@
         </div>
       </el-tab-pane>
       
-      <el-tab-pane label="系统信息" name="system">
+      <el-tab-pane :label="$t('system.tab')" name="system">
         <div class="system-section">
           <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions title="版本信息" :column="2" border>
-              <el-descriptions-item label="Docker 版本">
+            <el-descriptions :title="$t('system.versions')" :column="2" border>
+              <el-descriptions-item :label="$t('system.dockerVersion')">
                 {{ systemInfo.dockerVersion || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="API 版本">
+              <el-descriptions-item :label="$t('system.apiVersion')">
                 {{ systemInfo.apiVersion || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="Go 版本">
+              <el-descriptions-item :label="$t('system.goVersion')">
                 {{ systemInfo.goVersion || '-' }}
               </el-descriptions-item>
             </el-descriptions>
           </el-card>
 
           <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions title="宿主信息" :column="2" border>
-              <el-descriptions-item label="操作系统">
+            <el-descriptions :title="$t('system.hostInfo')" :column="2" border>
+              <el-descriptions-item :label="$t('system.os')">
                 {{ systemInfo.os || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="架构">
+              <el-descriptions-item :label="$t('system.arch')">
                 {{ systemInfo.arch || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="内核版本">
+              <el-descriptions-item :label="$t('system.kernel')">
                 {{ systemInfo.kernelVersion || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="CPU 核心数">
+              <el-descriptions-item :label="$t('system.cpus')">
                 {{ systemInfo.cpus ?? '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="内存总量">
+              <el-descriptions-item :label="$t('system.totalMemory')">
                 {{ formatBytes(systemInfo.totalMemory) }}
               </el-descriptions-item>
             </el-descriptions>
           </el-card>
 
           <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions title="对象数量" :column="3" border>
-              <el-descriptions-item label="容器总数">
+            <el-descriptions :title="$t('system.objects')" :column="3" border>
+              <el-descriptions-item :label="$t('system.containersTotal')">
                 {{ systemInfo.containerCount ?? '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="运行中">
+              <el-descriptions-item :label="$t('system.running')">
                 {{ systemInfo.runningCount ?? '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="已停止">
+              <el-descriptions-item :label="$t('system.stopped')">
                 {{ systemInfo.stoppedCount ?? '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="镜像数量">
+              <el-descriptions-item :label="$t('system.images')">
                 {{ systemInfo.imageCount ?? '-' }}
               </el-descriptions-item>
             </el-descriptions>
           </el-card>
 
           <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions title="运行时" :column="2" border>
-              <el-descriptions-item label="默认 Registry">
+            <el-descriptions :title="$t('system.runtime')" :column="2" border>
+              <el-descriptions-item :label="$t('system.defaultRegistry')">
                 {{ systemInfo.registry || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="存储驱动">
+              <el-descriptions-item :label="$t('system.driver')">
                 {{ systemInfo.driver || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="插件">
+              <el-descriptions-item :label="$t('system.plugins')">
                 <template #default>
                   <el-tag v-for="p in (systemInfo.plugins || [])" :key="p" size="small" style="margin-right:6px">{{ p }}</el-tag>
                   <span v-if="!systemInfo.plugins || systemInfo.plugins.length === 0">-</span>
@@ -132,39 +132,39 @@
     <!-- 创建/编辑镜像源对话框 -->
     <el-dialog
       v-model="showCreateRegistryDialog"
-      :title="isEditing ? '编辑镜像源' : '添加镜像源'"
+      :title="isEditing ? $t('registry.edit') : $t('registry.add')"
       width="500px"
     >
       <el-form :model="registryForm" :rules="registryRules" ref="registryFormRef" label-width="100px">
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="registryForm.name" placeholder="输入镜像源名称" />
+        <el-form-item :label="$t('registry.name')" prop="name">
+          <el-input v-model="registryForm.name" :placeholder="$t('registry.name')" />
         </el-form-item>
-        <el-form-item label="地址" prop="url">
-          <el-input v-model="registryForm.url" placeholder="例如: https://registry-1.docker.io" />
+        <el-form-item :label="$t('registry.url')" prop="url">
+          <el-input v-model="registryForm.url" placeholder="https://registry-1.docker.io" />
         </el-form-item>
-        <el-form-item label="用户名">
-          <el-input v-model="registryForm.username" placeholder="用户名（可选）" />
+        <el-form-item :label="$t('registry.username')">
+          <el-input v-model="registryForm.username" :placeholder="$t('registry.username') + ' (' + $t('common.optional') + ')'"></el-input>
         </el-form-item>
-        <el-form-item label="密码">
+        <el-form-item :label="$t('registry.password')">
           <el-input
             v-model="registryForm.password"
             type="password"
-            placeholder="密码（可选）"
+            :placeholder="$t('registry.password') + ' (' + $t('common.optional') + ')'"
           />
         </el-form-item>
-        <el-form-item label="设为默认">
+        <el-form-item :label="$t('registry.isDefault')">
           <el-switch v-model="registryForm.isDefault" />
         </el-form-item>
       </el-form>
       
       <template #footer>
-        <el-button @click="showCreateRegistryDialog = false">取消</el-button>
+        <el-button @click="showCreateRegistryDialog = false">{{ $t('common.cancel') }}</el-button>
         <el-button
           type="primary"
           @click="saveRegistry"
           :loading="saving"
         >
-          {{ isEditing ? '更新' : '添加' }}
+          {{ $t('common.save') }}
         </el-button>
       </template>
     </el-dialog>
@@ -173,6 +173,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { t as $t } from '@/utils/i18n'
 import {
   getRegistries,
   createRegistry as apiCreateRegistry,
@@ -205,10 +206,10 @@ const registryFormRef = ref()
 
 const registryRules = {
   name: [
-    { required: true, message: '请输入镜像源名称', trigger: 'blur' }
+    { required: true, message: $t('form.required'), trigger: 'blur' }
   ],
   url: [
-    { required: true, message: '请输入镜像源地址', trigger: 'blur' }
+    { required: true, message: $t('form.required'), trigger: 'blur' }
   ]
 }
 
@@ -219,10 +220,10 @@ const refreshRegistries = async () => {
     if (response.data.code === 200) {
       registries.value = response.data.data
     } else {
-      throw new Error(response.data.message || '获取镜像源列表失败')
+      throw new Error(response.data.message || $t('registry.listFailed'))
     }
   } catch (error) {
-    ElMessage.error('获取镜像源列表失败')
+    ElMessage.error($t('registry.listFailed'))
   } finally {
     loading.value = false
   }
@@ -271,17 +272,17 @@ const saveRegistry = async () => {
     
     if (isEditing.value) {
       await apiUpdateRegistry(registryForm.value.id, registryForm.value)
-      ElMessage.success('镜像源更新成功')
+      ElMessage.success($t('registry.updateSuccess'))
     } else {
       await apiCreateRegistry(registryForm.value)
-      ElMessage.success('镜像源添加成功')
+      ElMessage.success($t('registry.createSuccess'))
     }
     
     showCreateRegistryDialog.value = false
     resetRegistryForm()
     await refreshRegistries()
   } catch (error) {
-    ElMessage.error(`保存镜像源失败: ${error.message}`)
+    ElMessage.error($t('registry.saveFailed', { msg: error.message }))
   } finally {
     saving.value = false
   }
@@ -290,17 +291,17 @@ const saveRegistry = async () => {
 const deleteRegistry = async (registry) => {
   try {
     await ElMessageBox.confirm(
-      `确定要删除镜像源 "${registry.name}" 吗？`,
-      '确认删除',
+      $t('registry.confirmDelete', { name: registry.name }),
+      $t('common.confirm'),
       { type: 'warning' }
     )
     
     await apiDeleteRegistry(registry.id)
-    ElMessage.success('镜像源删除成功')
+    ElMessage.success($t('registry.deleteSuccess'))
     await refreshRegistries()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error(`删除镜像源失败: ${error.message}`)
+      ElMessage.error($t('registry.deleteFailed', { msg: error.message }))
     }
   }
 }

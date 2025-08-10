@@ -4,11 +4,11 @@
     <div class="toolbar">
       <el-button type="primary" @click="showCreateDialog = true">
         <el-icon><Plus /></el-icon>
-        创建项目
+        {{ $t('project.create') }}
       </el-button>
       <el-button @click="refreshProjects">
         <el-icon><Refresh /></el-icon>
-        刷新
+        {{ $t('common.refresh') }}
       </el-button>
     </div>
 
@@ -26,8 +26,8 @@
           </template>
           
           <div class="project-info">
-            <p>容器: {{ project.runningCount }}/{{ project.containerCount }} 运行中</p>
-            <p>创建时间: {{ formatTime(project.createdAt) }}</p>
+             <p>{{ $t('project.containersRunning', { running: project.runningCount, total: project.containerCount }) }}</p>
+             <p>{{ $t('project.createdAt') }}: {{ formatTime(project.createdAt) }}</p>
           </div>
           
           <div class="project-actions">
@@ -38,7 +38,7 @@
                 size="small"
                 @click="startProject(project)"
               >
-                启动
+                {{ $t('dashboard.start') }}
               </el-button>
               <el-button
                 v-else
@@ -46,21 +46,21 @@
                 size="small"
                 @click="stopProject(project)"
               >
-                停止
+                {{ $t('dashboard.stop') }}
               </el-button>
               <el-button
                 type="info"
                 size="small"
                 @click="viewProject(project)"
               >
-                详情
+                {{ $t('common.info') }}
               </el-button>
               <el-button
                 type="danger"
                 size="small"
                 @click="deleteProject(project)"
               >
-                删除
+                {{ $t('common.delete') }}
               </el-button>
             </el-button-group>
           </div>
@@ -69,23 +69,23 @@
     </el-row>
 
     <!-- 创建项目对话框 -->
-    <el-dialog v-model="showCreateDialog" title="创建项目" width="700px">
+    <el-dialog v-model="showCreateDialog" :title="$t('project.create')" width="700px">
       <el-form :model="createForm" label-width="100px">
-        <el-form-item label="项目名称">
-          <el-input v-model="createForm.name" placeholder="输入项目名称" />
+        <el-form-item :label="$t('common.name')">
+          <el-input v-model="createForm.name" :placeholder="$t('common.name')" />
         </el-form-item>
-        <el-form-item label="Compose 文件">
+        <el-form-item label="Compose">
           <div class="compose-input">
             <div class="compose-toolbar">
-              <el-button size="small" @click="loadTemplate">加载模板</el-button>
-              <el-button size="small" @click="validateCompose">验证格式</el-button>
-              <el-button size="small" @click="clearCompose">清空</el-button>
+              <el-button size="small" @click="loadTemplate">{{ $t('common.add') }}</el-button>
+              <el-button size="small" @click="validateCompose">{{ $t('common.confirm') }}</el-button>
+              <el-button size="small" @click="clearCompose">{{ $t('common.reset') }}</el-button>
             </div>
             <el-input
               v-model="createForm.composeFile"
               type="textarea"
               :rows="15"
-              placeholder="粘贴 docker-compose.yml 内容"
+              placeholder="docker-compose.yml"
               class="compose-editor"
             />
           </div>
@@ -93,10 +93,8 @@
       </el-form>
       
       <template #footer>
-        <el-button @click="showCreateDialog = false">取消</el-button>
-        <el-button type="primary" @click="createProject" :loading="creating">
-          创建并部署
-        </el-button>
+        <el-button @click="showCreateDialog = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="createProject" :loading="creating">{{ $t('project.createAndDeploy') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -165,12 +163,12 @@ const createProject = async () => {
   try {
     creating.value = true
     await apiCreateProject(createForm.value)
-    ElMessage.success('项目创建成功')
+    ElMessage.success($t('project.createSuccess'))
     showCreateDialog.value = false
     createForm.value = { name: '', composeFile: '' }
     await refreshProjects()
   } catch (error) {
-    ElMessage.error(`创建项目失败: ${error.message}`)
+    ElMessage.error($t('project.createFailed', { msg: error.message }))
   } finally {
     creating.value = false
   }
@@ -179,37 +177,37 @@ const createProject = async () => {
 const startProject = async (project) => {
   try {
     await apiStartProject(project.name)
-    ElMessage.success(`项目 ${project.name} 启动成功`)
+    ElMessage.success($t('project.startSuccess'))
     await refreshProjects()
   } catch (error) {
-    ElMessage.error(`启动项目失败: ${error.message}`)
+    ElMessage.error($t('project.startFailed', { msg: error.message }))
   }
 }
 
 const stopProject = async (project) => {
   try {
     await apiStopProject(project.name)
-    ElMessage.success(`项目 ${project.name} 停止成功`)
+    ElMessage.success($t('project.stopSuccess'))
     await refreshProjects()
   } catch (error) {
-    ElMessage.error(`停止项目失败: ${error.message}`)
+    ElMessage.error($t('project.stopFailed', { msg: error.message }))
   }
 }
 
 const deleteProject = async (project) => {
   try {
     await ElMessageBox.confirm(
-      `确定要删除项目 "${project.name}" 吗？此操作会删除所有相关容器。`,
-      '确认删除',
+      $t('project.confirmDelete', { name: project.name }),
+      $t('common.confirm'),
       { type: 'warning' }
     )
     
     await apiDeleteProject(project.name)
-    ElMessage.success(`项目 ${project.name} 删除成功`)
+    ElMessage.success($t('project.deleteSuccess'))
     await refreshProjects()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error(`删除项目失败: ${error.message}`)
+      ElMessage.error($t('project.createFailed', { msg: error.message }))
     }
   }
 }

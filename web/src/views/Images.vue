@@ -4,18 +4,18 @@
     <div class="toolbar">
       <el-button type="primary" @click="showPullDialog = true">
         <el-icon><Download /></el-icon>
-        拉取镜像
+        {{ $t('image.pull') }}
       </el-button>
       <el-button @click="refreshImages">
         <el-icon><Refresh /></el-icon>
-        刷新
+        {{ $t('common.refresh') }}
       </el-button>
     </div>
 
     <!-- 镜像列表 -->
     <el-card>
       <el-table :data="images" v-loading="loading" style="width: 100%">
-        <el-table-column label="镜像名" prop="repoTags" min-width="200">
+        <el-table-column :label="$t('image.name')" prop="repoTags" min-width="200">
           <template #default="scope">
             <div v-if="scope.row.repoTags && scope.row.repoTags.length > 0">
               <div v-for="tag in scope.row.repoTags" :key="tag">
@@ -26,31 +26,31 @@
           </template>
         </el-table-column>
         
-        <el-table-column label="镜像 ID" prop="id" width="120" />
+        <el-table-column label="ID" prop="id" width="120" />
         
-        <el-table-column label="创建时间" width="200">
+        <el-table-column :label="$t('image.createdAt')" width="200">
           <template #default="scope">
             {{ formatTime(scope.row.created) }}
           </template>
         </el-table-column>
         
-        <el-table-column label="大小" width="100">
+        <el-table-column :label="$t('image.size')" width="100">
           <template #default="scope">
             {{ formatBytes(scope.row.size) }}
           </template>
         </el-table-column>
         
-        <el-table-column label="操作" width="280" fixed="right">
+        <el-table-column :label="$t('common.actions')" width="280" fixed="right">
           <template #default="scope">
             <el-button-group>
               <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)">
-                创建容器
+                {{ $t('container.create') }}
               </el-button>
               <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)">
-                更新
+                {{ $t('image.update') }}
               </el-button>
               <el-button type="danger" size="small" @click="deleteImage(scope.row)">
-                删除
+                {{ $t('image.delete') }}
               </el-button>
             </el-button-group>
           </template>
@@ -59,25 +59,25 @@
     </el-card>
 
     <!-- 拉取镜像对话框 -->
-    <el-dialog v-model="showPullDialog" title="拉取镜像" width="500px">
+    <el-dialog v-model="showPullDialog" :title="$t('image.pull')" width="500px">
       <el-form :model="pullForm" label-width="100px">
-        <el-form-item label="镜像名称">
+        <el-form-item :label="$t('image.name')">
           <el-input
             v-model="pullForm.image"
-            placeholder="例如: nginx:latest"
+            :placeholder="'e.g. nginx:latest'"
           />
         </el-form-item>
-        <el-form-item label="镜像源">
-          <el-select v-model="pullForm.registryId" placeholder="选择镜像源">
+        <el-form-item label="Registry">
+          <el-select v-model="pullForm.registryId" :placeholder="$t('common.name')">
             <el-option label="Docker Hub" value="" />
           </el-select>
         </el-form-item>
       </el-form>
       
       <template #footer>
-        <el-button @click="showPullDialog = false">取消</el-button>
+        <el-button @click="showPullDialog = false">{{ $t('common.cancel') }}</el-button>
         <el-button type="primary" @click="pullImage" :loading="pulling">
-          拉取
+          {{ $t('image.pull') }}
         </el-button>
       </template>
     </el-dialog>
@@ -129,12 +129,12 @@ const pullImage = async () => {
   try {
     pulling.value = true
     await apiPullImage({ image: pullForm.value.image })
-    ElMessage.success('镜像拉取成功')
+    ElMessage.success($t('image.pullSuccess'))
     showPullDialog.value = false
     pullForm.value = { image: '', registryId: '' }
     await refreshImages()
   } catch (error) {
-    ElMessage.error(`拉取镜像失败: ${error.message}`)
+    ElMessage.error($t('image.pullFailed', { msg: error.message }))
   } finally {
     pulling.value = false
   }
@@ -144,17 +144,17 @@ const deleteImage = async (image) => {
   try {
     const imageName = image.repoTags?.[0] || image.id
     await ElMessageBox.confirm(
-      `确定要删除镜像 "${imageName}" 吗？`,
-      '确认删除',
+      $t('image.confirmDelete', { name: imageName }),
+      $t('common.confirm'),
       { type: 'warning' }
     )
     
     await apiDeleteImage(image.id)
-    ElMessage.success('镜像删除成功')
+    ElMessage.success($t('image.deleteSuccess'))
     await refreshImages()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error(`删除镜像失败: ${error.message}`)
+      ElMessage.error($t('image.deleteFailed', { msg: error.message }))
     }
   }
 }
@@ -163,13 +163,13 @@ const updateImage = async (image) => {
   try {
     const imageName = image.repoTags?.[0]
     if (!imageName) {
-      ElMessage.error('无法更新没有标签的镜像')
+      ElMessage.error($t('image.noTagUpdate'))
       return
     }
     
     await ElMessageBox.confirm(
-      `确定要更新镜像 "${imageName}" 吗？这将拉取最新版本。`,
-      '确认更新',
+      $t('image.confirmUpdate', { name: imageName }),
+      $t('common.confirm'),
       { type: 'info' }
     )
     
@@ -177,7 +177,7 @@ const updateImage = async (image) => {
     
     try {
       await apiUpdateImage(image.id)
-      ElMessage.success('镜像更新成功')
+      ElMessage.success($t('image.updateSuccess'))
       await refreshImages()
     } finally {
       const index = updatingImages.value.indexOf(image.id)
@@ -187,7 +187,7 @@ const updateImage = async (image) => {
     }
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error(`更新镜像失败: ${error.message}`)
+      ElMessage.error($t('image.updateFailed', { msg: error.message }))
     }
   }
 }
@@ -197,7 +197,7 @@ const router = useRouter()
 const createContainerFromImage = (image) => {
   const tag = image?.repoTags && image.repoTags.length > 0 ? image.repoTags[0] : null
   if (!tag) {
-    ElMessage.error('该镜像没有标签，无法预填创建，请先为镜像打标签')
+    ElMessage.error($t('image.noTagCreate'))
     return
   }
   router.push({ name: 'Containers', query: { fromImage: tag } })

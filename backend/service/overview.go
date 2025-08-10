@@ -63,9 +63,9 @@ func (s *OverviewService) GetSummary(ctx context.Context) (model.OverviewSummary
 	}
 
 	// 检查 Docker 状态
-	status := "良好"
+	status := "healthy"
 	if err := s.dockerClient.Ping(); err != nil {
-		status = "错误"
+		status = "unhealthy"
 	}
 
 	return model.OverviewSummary{

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
+import { t } from '@/utils/i18n'
 import Login from '../views/Login.vue'
 import Dashboard from '../views/Dashboard.vue'
 import Containers from '../views/Containers.vue'
@@ -24,43 +25,43 @@ const routes = [
     path: '/dashboard',
     name: 'Dashboard',
     component: Dashboard,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.dashboard' }
   },
   {
     path: '/containers',
     name: 'Containers',
     component: Containers,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.containers' }
   },
   {
     path: '/images',
     name: 'Images',
     component: Images,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.images' }
   },
   {
     path: '/projects',
     name: 'Projects',
     component: Projects,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.projects' }
   },
   {
     path: '/networks',
     name: 'Networks',
     component: Networks,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.networks' }
   },
   {
     path: '/volumes',
     name: 'Volumes',
     component: Volumes,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.volumes' }
   },
   {
     path: '/settings',
     name: 'Settings',
     component: Settings,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, titleKey: 'nav.settings' }
   }
 ]
 
@@ -96,6 +97,13 @@ router.beforeEach(async (to, from, next) => {
   }
   
   next()
+})
+
+router.afterEach((to) => {
+  const appName = t('nav.appName')
+  const titleKey = to.meta && to.meta.titleKey
+  const pageTitle = titleKey ? t(titleKey) : appName
+  document.title = `${pageTitle} - ${appName}`
 })
 
 export default router
