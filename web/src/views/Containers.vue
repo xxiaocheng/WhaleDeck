@@ -798,9 +798,6 @@ const connectTerminal = () => {
   const query = terminalShell.value ? `?shell=${encodeURIComponent(terminalShell.value)}` : ''
   const wsUrl = `${scheme}://${window.location.host}/api/v1/containers/${selectedContainer.value.id}/terminal${query}`
   terminalWebSocket.value = new WebSocket(wsUrl)
-  // 明确指定二进制类型，避免不同浏览器差异
-  terminalWebSocket.value.binaryType = 'arraybuffer'
-  let utf8Decoder = new TextDecoder('utf-8', { fatal: false })
 
   terminalWebSocket.value.onopen = () => {
     terminalConnected.value = true
@@ -831,13 +828,8 @@ const connectTerminal = () => {
       // 将本地键入转发为 JSON input
       xterm.onData((data) => {
         if (terminalWebSocket.value && terminalConnected.value) {
-          try {
-            const bytes = new TextEncoder().encode(data)
-            terminalWebSocket.value.send(bytes)
-          } catch {
-            const payload = JSON.stringify({ type: 'input', data })
-            terminalWebSocket.value.send(payload)
-          }
+          const payload = JSON.stringify({ type: 'input', data })
+          terminalWebSocket.value.send(payload)
         }
       })
       // 监听窗口尺寸变化，适配
@@ -855,58 +847,26 @@ const connectTerminal = () => {
     xterm.writeln('\x1b[36m' + $t('container.connect') + '...\x1b[0m')
   }
 
-  function decodePossiblyLatin1String(str) {
-    try {
-      // 若是 JSON，交给上面的 JSON 路径
-      if (str && str[0] === '{') return null
-      // 将 JS 字符串按 Latin-1 还原成原始字节
-      const u8 = new Uint8Array(str.length)
-      for (let i = 0; i < str.length; i++) u8[i] = str.charCodeAt(i) & 0xff
-      return utf8Decoder.decode(u8, { stream: true })
-    } catch { return null }
-  }
-
-  terminalWebSocket.value.onmessage = async (event) => {
-    const data = event.data
-    // 处理二进制（ArrayBuffer 或 Blob）
-    if (data instanceof ArrayBuffer) {
-      const text = utf8Decoder.decode(new Uint8Array(data), { stream: true })
-      if (text) xterm.write(text)
-      return
-    } else if (data instanceof Blob) {
-      const arrayBuffer = await data.arrayBuffer()
-      const text = utf8Decoder.decode(new Uint8Array(arrayBuffer), { stream: true })
-      if (text) xterm.write(text)
-      return
-    }
-    // 文本路径：兼容历史 JSON 消息格式
-    const raw = data
+  terminalWebSocket.value.onmessage = (event) => {
+    const raw = event.data
     try {
       const msg = JSON.parse(raw)
       if (msg && msg.type) {
         if (msg.type === 'output') {
-          let out = msg.data ?? ''
-          if (typeof out === 'string') {
-            const fixed = decodePossiblyLatin1String(out)
-            if (fixed != null) out = fixed
-          }
-          xterm.write(out)
+          xterm.write(msg.data ?? '')
         } else if (msg.type === 'error') {
           xterm.write(`\r\n\x1b[31m${String(msg.data ?? '')}\x1b[0m\r\n`)
+          // 弹窗并断开，标记失败
           ElMessage.error(String(msg.data || $t('common.operationFailed')))
           disconnectTerminal()
         } else if (msg.type === 'system') {
           xterm.write(`\r\n\x1b[36m${String(msg.data ?? '')}\x1b[0m\r\n`)
-        } else {
-          xterm.write(String(raw))
         }
       } else {
         xterm.write(String(raw))
       }
     } catch (e) {
-      const maybe = decodePossiblyLatin1String(String(raw))
-      if (maybe != null) xterm.write(maybe)
-      else xterm.write(String(raw))
+      xterm.write(String(raw))
     }
   }
 
@@ -914,7 +874,6 @@ const connectTerminal = () => {
     terminalConnected.value = false
     if (xterm) xterm.writeln('\r\n\x1b[36m' + $t('container.disconnect') + '\x1b[0m')
     terminalWebSocket.value = null
-    try { const rest = utf8Decoder?.decode(); if (rest) xterm.write(rest) } catch {}
   }
 
   terminalWebSocket.value.onerror = (error) => {

@@ -218,7 +218,7 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, s
 			AttachStderr: true,
 			AttachStdin:  false, // 探测不需要 stdin
 			Cmd:          []string{shell, "-c", "exit"},
-			Env:          []string{"TERM=xterm-256color", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"},
+			Env:          []string{"TERM=xterm-256color"},
 		}
 		probeID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, probeCfg)
 		if err != nil {
@@ -251,7 +251,7 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, s
 			AttachStdout: true,
 			AttachStderr: true,
 			Cmd:          []string{shell},
-			Env:          []string{"TERM=xterm-256color", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"},
+			Env:          []string{"TERM=xterm-256color"},
 		}
 		realID, err := s.dockerClient.ContainerExecCreate(ctx, containerID, realCfg)
 		if err != nil {
