@@ -33,14 +33,16 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 			protected.GET("/auth/me", h.GetMe)
 		}
 
-		// WebSocket 端点
+		// WebSocket 端点 for ping
 		protected.GET("/ws", h.HandleWebSocket)
+		// 首页网络，内存统计，cpu统计
 		protected.GET("/ws/stats", h.HandleStatsWebSocket)
 
 		// 总览 API
 		overview := protected.Group("/overview")
 		{
 			overview.GET("/summary", h.GetOverviewSummary)
+			overview.GET("/system-info", h.GetSystemInfo)
 		}
 
 		// 容器 API

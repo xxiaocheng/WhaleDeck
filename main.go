@@ -19,8 +19,9 @@ import (
 )
 
 func main() {
-	// 初始化配置
-	cfg := config.LoadConfig()
+	// 初始化配置（全局单例）
+	config.Init()
+	cfg := config.Get()
 
 	// 初始化日志
 	err := utils.InitLogger(cfg.Log)
@@ -52,7 +53,7 @@ func main() {
 	volumeService := service.NewVolumeService(dockerClient)
 	overviewService := service.NewOverviewService(dockerClient)
 	registryService := service.NewRegistryService()
-	authService := service.NewAuthService(cfg.Username, cfg.Password, cfg.JWTSecret)
+	authService := service.NewAuthService()
 
 	// 初始化处理器层
 	h := handler.NewHandler(

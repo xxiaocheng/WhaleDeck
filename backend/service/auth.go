@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"whale-deck/backend/config"
 	"whale-deck/backend/model"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -17,18 +18,19 @@ type AuthService struct {
 }
 
 // NewAuthService 创建新的认证服务实例
-func NewAuthService(username, password, jwtSecret string) *AuthService {
+func NewAuthService() *AuthService {
+	cfg := config.Get()
 	// 初始化用户
 	users := map[string]model.User{
-		username: {
-			Username: username,
-			Password: hashPassword(password),
+		cfg.Username: {
+			Username: cfg.Username,
+			Password: hashPassword(cfg.Password),
 			Role:     "admin",
 		},
 	}
 
 	return &AuthService{
-		secretKey: jwtSecret,
+		secretKey: cfg.JWTSecret,
 		users:     users,
 	}
 }

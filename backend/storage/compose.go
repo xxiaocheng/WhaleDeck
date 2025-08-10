@@ -1,13 +1,14 @@
 package storage
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/ioutil"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	json "github.com/bytedance/sonic"
 
 	"whale-deck/backend/model"
 	"whale-deck/backend/utils"

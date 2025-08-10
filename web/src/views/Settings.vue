@@ -57,22 +57,75 @@
       </el-tab-pane>
       
       <el-tab-pane label="系统信息" name="system">
-        <el-card>
-          <el-descriptions title="系统信息" :column="2" border>
-            <el-descriptions-item label="Docker 版本">
-              {{ systemInfo.serverVersion || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="API 版本">
-              {{ systemInfo.apiVersion || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="操作系统">
-              {{ systemInfo.operatingSystem || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="架构">
-              {{ systemInfo.architecture || '-' }}
-            </el-descriptions-item>
-          </el-descriptions>
-        </el-card>
+        <div class="system-section">
+          <el-card class="system-card" v-loading="systemLoading">
+            <el-descriptions title="版本信息" :column="2" border>
+              <el-descriptions-item label="Docker 版本">
+                {{ systemInfo.dockerVersion || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="API 版本">
+                {{ systemInfo.apiVersion || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="Go 版本">
+                {{ systemInfo.goVersion || '-' }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+
+          <el-card class="system-card" v-loading="systemLoading">
+            <el-descriptions title="宿主信息" :column="2" border>
+              <el-descriptions-item label="操作系统">
+                {{ systemInfo.os || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="架构">
+                {{ systemInfo.arch || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="内核版本">
+                {{ systemInfo.kernelVersion || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="CPU 核心数">
+                {{ systemInfo.cpus ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="内存总量">
+                {{ formatBytes(systemInfo.totalMemory) }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+
+          <el-card class="system-card" v-loading="systemLoading">
+            <el-descriptions title="对象数量" :column="3" border>
+              <el-descriptions-item label="容器总数">
+                {{ systemInfo.containerCount ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="运行中">
+                {{ systemInfo.runningCount ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="已停止">
+                {{ systemInfo.stoppedCount ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="镜像数量">
+                {{ systemInfo.imageCount ?? '-' }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+
+          <el-card class="system-card" v-loading="systemLoading">
+            <el-descriptions title="运行时" :column="2" border>
+              <el-descriptions-item label="默认 Registry">
+                {{ systemInfo.registry || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="存储驱动">
+                {{ systemInfo.driver || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="插件">
+                <template #default>
+                  <el-tag v-for="p in (systemInfo.plugins || [])" :key="p" size="small" style="margin-right:6px">{{ p }}</el-tag>
+                  <span v-if="!systemInfo.plugins || systemInfo.plugins.length === 0">-</span>
+                </template>
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -124,7 +177,8 @@ import {
   getRegistries,
   createRegistry as apiCreateRegistry,
   updateRegistry as apiUpdateRegistry,
-  deleteRegistry as apiDeleteRegistry
+  deleteRegistry as apiDeleteRegistry,
+  getSystemInfo
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -135,6 +189,7 @@ const showCreateRegistryDialog = ref(false)
 const isEditing = ref(false)
 const registries = ref([])
 const systemInfo = ref({})
+const systemLoading = ref(false)
 
 const registryForm = ref({
   id: '',
@@ -174,6 +229,34 @@ const refreshRegistries = async () => {
 
 const formatTime = (timestamp) => {
   return new Date(timestamp).toLocaleString()
+}
+
+const formatBytes = (bytes) => {
+  if (!bytes && bytes !== 0) return '-'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = Number(bytes)
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${size.toFixed(2)} ${units[unit]}`
+}
+
+const refreshSystemInfo = async () => {
+  systemLoading.value = true
+  try {
+    const response = await getSystemInfo()
+    if (response.data.code === 200) {
+      systemInfo.value = response.data.data || {}
+    } else {
+      throw new Error(response.data.message || '获取系统信息失败')
+    }
+  } catch (error) {
+    ElMessage.error('获取系统信息失败')
+  } finally {
+    systemLoading.value = false
+  }
 }
 
 const editRegistry = (registry) => {
@@ -237,7 +320,10 @@ const resetRegistryForm = () => {
 }
 
 onMounted(async () => {
-  await refreshRegistries()
+  await Promise.all([
+    refreshRegistries(),
+    refreshSystemInfo()
+  ])
 })
 </script>
 
@@ -259,5 +345,15 @@ onMounted(async () => {
 .el-button-group {
   display: flex;
   gap: 4px;
+}
+
+.system-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.system-card :deep(.el-descriptions__title) {
+  font-weight: 600;
 }
 </style>

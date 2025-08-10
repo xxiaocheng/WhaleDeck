@@ -235,7 +235,8 @@ const chartLoading = ref(false)
 const chartData = ref({
   cpu: [],
   memory: [],
-  network: []
+  networkRx: [],
+  networkTx: []
 })
 const timeLabels = ref([])
 
@@ -251,16 +252,32 @@ const recentProjects = computed(() => {
 })
 
 const chartOption = computed(() => {
-  const data = chartData.value[activeTab.value] || []
-  const unit = activeTab.value === 'cpu' ? '%' : activeTab.value === 'memory' ? '%' : 'MB/s'
-  
+  const isNetwork = activeTab.value === 'network'
+  const unit = isNetwork ? 'MB' : activeTab.value === 'cpu' ? '%' : '%'
+  const data = isNetwork ? null : (chartData.value[activeTab.value] || [])
+
+  // 构造 yAxis，内存限定 0-100%，CPU/网络不设置 max
+  const yAxis = {
+    type: 'value',
+    min: 0,
+    axisLabel: {
+      formatter: `{value}${unit}`
+    }
+  }
+  if (activeTab.value === 'memory') {
+    yAxis.max = 100
+  }
+
   return {
     tooltip: {
       trigger: 'axis',
       formatter: function(params) {
         const time = params[0].axisValue
-        const value = params[0].value
-        return `${time}<br/>${params[0].seriesName}: ${value}${unit}`
+        if (Array.isArray(params)) {
+          const lines = params.map(p => `${p.marker}${p.seriesName}: ${p.value}${unit}`)
+          return `${time}<br/>${lines.join('<br/>')}`
+        }
+        return `${time}`
       }
     },
     xAxis: {
@@ -268,30 +285,36 @@ const chartOption = computed(() => {
       data: timeLabels.value,
       boundaryGap: false
     },
-    yAxis: {
-      type: 'value',
-      min: 0,
-      max: activeTab.value === 'network' ? undefined : 100,
-      axisLabel: {
-        formatter: `{value}${unit}`
-      }
-    },
-    series: [
-      {
-        name: activeTab.value === 'cpu' ? 'CPU 使用率' : 
-              activeTab.value === 'memory' ? '内存使用率' : '网络使用',
-        type: 'line',
-        data: data,
-        smooth: true,
-        areaStyle: {
-          opacity: 0.3
-        },
-        lineStyle: {
-          color: activeTab.value === 'cpu' ? '#3498db' : 
-                 activeTab.value === 'memory' ? '#2ecc71' : '#e67e22'
-        }
-      }
-    ],
+    yAxis,
+    series: isNetwork
+      ? [
+          {
+            name: '下行 (Rx)',
+            type: 'line',
+            data: chartData.value.networkRx,
+            smooth: true,
+            areaStyle: { opacity: 0.15 },
+            lineStyle: { color: '#3498db' }
+          },
+          {
+            name: '上行 (Tx)',
+            type: 'line',
+            data: chartData.value.networkTx,
+            smooth: true,
+            areaStyle: { opacity: 0.15 },
+            lineStyle: { color: '#e67e22' }
+          }
+        ]
+      : [
+          {
+            name: activeTab.value === 'cpu' ? 'CPU 使用率' : '内存使用率',
+            type: 'line',
+            data: data,
+            smooth: true,
+            areaStyle: { opacity: 0.3 },
+            lineStyle: { color: activeTab.value === 'cpu' ? '#3498db' : '#2ecc71' }
+          }
+        ],
     grid: {
       left: '3%',
       right: '4%',
@@ -371,18 +394,35 @@ const connectWebSocket = () => {
   statsWebSocket.connect('/api/v1/ws/stats')
   
   statsWebSocket.on('message', (data) => {
-    const now = new Date().toLocaleTimeString()
-    
+    // 解析时间戳（后端为 RFC3339），用于时间轴
+    const tsStr = data.timestamp || null
+    const ts = tsStr ? new Date(tsStr) : new Date()
+    const label = ts.toLocaleTimeString()
+
     // 更新时间标签
-    timeLabels.value.push(now)
+    timeLabels.value.push(label)
     if (timeLabels.value.length > 50) {
       timeLabels.value.shift()
     }
     
-    // 更新图表数据
-    chartData.value.cpu.push(data.cpu || 0)
-    chartData.value.memory.push(data.memory || 0)
-    chartData.value.network.push(data.network || 0)
+    // 映射后端新字段
+    // 1) CPU：直接使用总 CPU 百分比
+    const cpuPercent = typeof data.cpuPercentTotal === 'number' ? data.cpuPercentTotal : 0
+    chartData.value.cpu.push(Number(cpuPercent.toFixed(2)))
+
+    // 2) 内存：used / limit -> 百分比
+    const used = typeof data.memUsedTotal === 'number' ? data.memUsedTotal : 0
+    const limit = typeof data.memLimitTotal === 'number' ? data.memLimitTotal : 0
+    const memPercent = limit > 0 ? (used / limit) * 100 : 0
+    chartData.value.memory.push(Number(memPercent.toFixed(2)))
+
+    // 3) 网络：直接显示当前累计上下行流量（MB）
+    const rx = typeof data.netRxBytesTotal === 'number' ? data.netRxBytesTotal : 0
+    const tx = typeof data.netTxBytesTotal === 'number' ? data.netTxBytesTotal : 0
+    const rxMB = rx / (1024 * 1024)
+    const txMB = tx / (1024 * 1024)
+    chartData.value.networkRx.push(Number(rxMB.toFixed(2)))
+    chartData.value.networkTx.push(Number(txMB.toFixed(2)))
     
     // 保持数据长度一致
     Object.keys(chartData.value).forEach(key => {

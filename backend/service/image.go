@@ -2,10 +2,11 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"time"
+
+	json "github.com/bytedance/sonic"
 
 	"whale-deck/backend/model"
 
@@ -104,22 +105,21 @@ func (s *ImageService) UpdateImage(ctx context.Context, imageID string) (io.Read
 
 // ProcessPullProgress 处理拉取进度的辅助函数
 func (s *ImageService) ProcessPullProgress(reader io.ReadCloser, progressCallback func(map[string]interface{})) error {
+
 	defer reader.Close()
 
-	decoder := json.NewDecoder(reader)
+	dec := json.ConfigFastest.NewDecoder(reader)
 	for {
-		var progress map[string]interface{}
-		if err := decoder.Decode(&progress); err != nil {
+		var progress map[string]any
+		if err := dec.Decode(&progress); err != nil {
 			if err == io.EOF {
 				break
 			}
 			return err
 		}
-
 		if progressCallback != nil {
 			progressCallback(progress)
 		}
 	}
-
 	return nil
 }
