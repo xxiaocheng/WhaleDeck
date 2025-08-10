@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/utils"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -64,6 +65,7 @@ func (s *ContainerService) ListContainers(ctx context.Context) ([]model.Containe
 			Ports:   portMappings,
 			Labels:  container.Labels,
 			Mounts:  container.Mounts,
+			Command: container.Command,
 		})
 	}
 
@@ -109,11 +111,15 @@ func (s *ContainerService) CreateContainer(ctx context.Context, req model.Create
 	}
 
 	// 创建容器配置
+	cmd, err := utils.ParseCommand(req.Command)
+	if err != nil {
+		return container.CreateResponse{}, err
+	}
 	config := &container.Config{
 		Image:        req.Image,
 		Env:          req.Environment,
 		WorkingDir:   req.WorkingDir,
-		Cmd:          req.Command,
+		Cmd:          cmd,
 		ExposedPorts: exposedPorts,
 		Labels:       req.Labels,
 	}
@@ -123,8 +129,20 @@ func (s *ContainerService) CreateContainer(ctx context.Context, req model.Create
 		RestartPolicy: restartPolicy,
 		Binds:         req.Volumes,
 	}
+	resp, err := s.dockerClient.ContainerCreate(ctx, config, hostConfig, nil, nil, req.Name)
+	if err != nil {
+		return resp, err
+	}
 
-	return s.dockerClient.ContainerCreate(ctx, config, hostConfig, nil, nil, req.Name)
+	// 如果req.RunNow为true，则不仅创建，还有立刻启动
+	if req.RunNow {
+		err = s.dockerClient.ContainerStart(ctx, resp.ID, container.StartOptions{})
+		if err != nil {
+			utils.Logger.WithContext(ctx).Errorf("Failed to start container %s: %v", resp.ID, err)
+			return resp, err
+		}
+	}
+	return resp, nil
 }
 
 // UpdateContainer 更新容器
@@ -252,25 +270,72 @@ func (s *ContainerService) ProcessLogLine(header []byte, content []byte) (string
 	return prefix + string(content[:contentLength]), nil
 }
 
-// CalculateCPUPercent 计算 CPU 使用率
+// CalculateCPUPercent 计算 CPU 使用率（0~100*nCPU）
 func (s *ContainerService) CalculateCPUPercent(stats *container.StatsResponse) float64 {
-	if stats.PreCPUStats.CPUUsage.TotalUsage == 0 {
+	// 需要 pre 与 curr 的 delta
+	if stats == nil || stats.PreCPUStats.CPUUsage.TotalUsage == 0 {
 		return 0.0
 	}
-
 	cpuDelta := float64(stats.CPUStats.CPUUsage.TotalUsage - stats.PreCPUStats.CPUUsage.TotalUsage)
 	systemDelta := float64(stats.CPUStats.SystemUsage - stats.PreCPUStats.SystemUsage)
 
-	if systemDelta > 0.0 && cpuDelta > 0.0 {
-		return (cpuDelta / systemDelta) * float64(len(stats.CPUStats.CPUUsage.PercpuUsage)) * 100.0
+	onlineCPUs := stats.CPUStats.OnlineCPUs
+	if onlineCPUs == 0 {
+		onlineCPUs = uint32(len(stats.CPUStats.CPUUsage.PercpuUsage))
+		if onlineCPUs == 0 {
+			onlineCPUs = 1
+		}
+	}
+
+	if cpuDelta > 0 && systemDelta > 0 {
+		return (cpuDelta / systemDelta) * float64(onlineCPUs) * 100.0
 	}
 	return 0.0
 }
 
-// CalculateMemoryPercent 计算内存使用率
-func (s *ContainerService) CalculateMemoryPercent(stats *container.StatsResponse) float64 {
-	if stats.MemoryStats.Limit == 0 {
-		return 0.0
+// CalculateMemoryUsedBytes 返回“已用内存（字节数）”，默认排除 cache
+func (s *ContainerService) CalculateMemoryUsedBytes(stats *container.StatsResponse) uint64 {
+	if stats == nil {
+		return 0
 	}
-	return float64(stats.MemoryStats.Usage) / float64(stats.MemoryStats.Limit) * 100.0
+	used := stats.MemoryStats.Usage
+	// 排除 cache（若字段存在）
+	if stats.MemoryStats.Stats != nil {
+		if cache, ok := stats.MemoryStats.Stats["cache"]; ok && used >= cache {
+			used -= cache
+		}
+	}
+	return used
+}
+
+// NetworkRates 统计网络上下行速率（bytes/sec）
+// 需要上一帧 prev 与当前帧 curr 以及实际采样间隔 dt
+func (s *ContainerService) NetworkRates(prev, curr *container.StatsResponse, dt time.Duration) (rxBps, txBps float64) {
+	if prev == nil || curr == nil || dt <= 0 {
+		return 0, 0
+	}
+	sum := func(st *container.StatsResponse) (rx, tx uint64) {
+		if st.Networks != nil {
+			for _, ns := range st.Networks {
+				rx += ns.RxBytes
+				tx += ns.TxBytes
+			}
+		}
+		return
+	}
+
+	prevRx, prevTx := sum(prev)
+	currRx, currTx := sum(curr)
+
+	dsec := dt.Seconds()
+	if dsec <= 0 {
+		return 0, 0
+	}
+	if currRx >= prevRx {
+		rxBps = float64(currRx-prevRx) / dsec
+	}
+	if currTx >= prevTx {
+		txBps = float64(currTx-prevTx) / dsec
+	}
+	return
 }

@@ -34,7 +34,11 @@ func (h *Handler) GetMe(c *gin.Context) {
 	// 从中间件获取用户信息
 	username, exists := c.Get("username")
 	if !exists {
-		ErrorWithCode(c, http.StatusUnauthorized, 401, "Unauthorized")
+		// 如果认证被禁用，返回默认用户信息
+		Success(c, model.UserResponse{
+			Username: "admin",
+			Role:     "admin",
+		})
 		return
 	}
 

@@ -9,25 +9,36 @@ const api = axios.create({
 
 // 请求拦截器
 api.interceptors.request.use(
-  config => {
-    return config
-  },
-  error => {
-    return Promise.reject(error)
-  }
+  config => config,
+  error => Promise.reject(error)
 )
 
 // 响应拦截器
 api.interceptors.response.use(
-  response => {
-    // 直接返回响应，不在拦截器中处理业务逻辑
-    return response
-  },
+  // 成功直接透传（也可以 return response.data，看你项目习惯）
+  response => response,
   error => {
-    const message = error.response?.data?.message || error.message || '网络错误'
-    ElMessage.error(message)
+    // 统一拿出后端的 message
+    const msg =
+      error?.response?.data?.message ||
+      error?.message ||
+      '网络错误'
+
+    // 标准化：给组件一个固定取值点
+    error.normalizedMessage = msg
+
+    // 静默开关：在请求 config 上带 { silent: true } 可完全不弹
+    const silent = error?.config?.silent === true
+
+    // 防重复：如果已经弹过，就不再弹
+    if (!silent && !error.__shown) {
+      ElMessage.error(msg)
+      error.__shown = true
+    }
+
     return Promise.reject(error)
   }
 )
+
 
 export default api

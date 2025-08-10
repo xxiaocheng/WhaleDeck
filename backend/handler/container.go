@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"whale-deck/backend/model"
 
@@ -15,7 +16,7 @@ import (
 
 // ListContainers 获取容器列表
 func (h *Handler) ListContainers(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	containers, err := h.ContainerService.ListContainers(ctx)
 	if err != nil {
@@ -29,7 +30,7 @@ func (h *Handler) ListContainers(c *gin.Context) {
 // GetContainer 获取容器详情
 func (h *Handler) GetContainer(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	containerJSON, err := h.ContainerService.GetContainer(ctx, containerID)
 	if err != nil {
@@ -48,11 +49,11 @@ func (h *Handler) CreateContainer(c *gin.Context) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	resp, err := h.ContainerService.CreateContainer(ctx, req)
 	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to create container: "+err.Error())
+		WriteDockerError(c, err)
 		return
 	}
 
@@ -72,7 +73,7 @@ func (h *Handler) UpdateContainer(c *gin.Context) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	_, err := h.ContainerService.UpdateContainer(ctx, containerID, updateConfig)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to update container")
@@ -85,7 +86,7 @@ func (h *Handler) UpdateContainer(c *gin.Context) {
 // StartContainer 启动容器
 func (h *Handler) StartContainer(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	if err := h.ContainerService.StartContainer(ctx, containerID); err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to start container")
@@ -98,7 +99,7 @@ func (h *Handler) StartContainer(c *gin.Context) {
 // StopContainer 停止容器
 func (h *Handler) StopContainer(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	timeout := 10 // 秒
 	if timeoutStr := c.Query("timeout"); timeoutStr != "" {
@@ -118,7 +119,7 @@ func (h *Handler) StopContainer(c *gin.Context) {
 // RestartContainer 重启容器
 func (h *Handler) RestartContainer(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	timeout := 10 // 秒
 	if timeoutStr := c.Query("timeout"); timeoutStr != "" {
@@ -138,7 +139,7 @@ func (h *Handler) RestartContainer(c *gin.Context) {
 // DeleteContainer 删除容器
 func (h *Handler) DeleteContainer(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	force := c.Query("force") == "true"
 
@@ -150,121 +151,146 @@ func (h *Handler) DeleteContainer(c *gin.Context) {
 	Success(c, gin.H{"message": "Container deleted successfully"})
 }
 
-// GetContainerLogs 获取容器日志
-func (h *Handler) GetContainerLogs(c *gin.Context) {
-	containerID := c.Param("id")
-	ctx := context.Background()
+// GET /containers/:id/logs?tail=100
+func (h *Handler) GetContainerLogsTail(c *gin.Context) {
+	id := c.Param("id")
+	ctx := c.Request.Context()
+	tail := c.DefaultQuery("tail", "100")
 
-	// 检查容器是否存在
-	_, err := h.ContainerService.GetContainer(ctx, containerID)
-	if err != nil {
+	// 容器存在性检查
+	if _, err := h.ContainerService.GetContainer(ctx, id); err != nil {
 		Error(c, http.StatusNotFound, "Container not found")
 		return
 	}
 
-	// 获取查询参数
-	tail := c.DefaultQuery("tail", "100")
-	follow := c.Query("follow") == "true"
-
-	logs, err := h.ContainerService.GetContainerLogs(ctx, containerID, tail, follow)
+	r, err := h.ContainerService.GetContainerLogs(ctx, id, tail, false)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to get container logs")
 		return
 	}
-	defer logs.Close()
+	defer r.Close()
 
-	if follow {
-		// 流式返回日志，使用 Server-Sent Events
-		c.Header("Content-Type", "text/event-stream")
-		c.Header("Cache-Control", "no-cache")
-		c.Header("Connection", "keep-alive")
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Status(http.StatusOK)
+	var lines []string
+	header := make([]byte, 8)
+	buf := make([]byte, 32*1024)
 
-		header := make([]byte, 8)
-		buffer := make([]byte, 32*1024)
+	for {
+		if _, err := io.ReadFull(r, header); err != nil {
+			if err == io.EOF {
+				break
+			}
+			break
+		}
+		cl := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
+		if cl > len(buf) {
+			buf = make([]byte, cl)
+		}
+		if _, err := io.ReadFull(r, buf[:cl]); err != nil {
+			if err == io.EOF {
+				break
+			}
+			break
+		}
+		if line, err := h.ContainerService.ProcessLogLine(header, buf[:cl]); err == nil && line != "" {
+			lines = append(lines, line)
+		}
+	}
 
+	Success(c, gin.H{"logs": lines})
+}
+
+// GET /containers/:id/logs/stream   (只推最新，等价 follow=true, tail=0)
+func (h *Handler) StreamContainerLogs(c *gin.Context) {
+	id := c.Param("id")
+	ctx := c.Request.Context()
+
+	if _, err := h.ContainerService.GetContainer(ctx, id); err != nil {
+		Error(c, http.StatusNotFound, "Container not found")
+		return
+	}
+
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	// 心跳，避免闲置断链
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	go func() {
+		for range ticker.C {
+			_ = conn.WriteControl(websocket.PingMessage, []byte("ping"), time.Now().Add(5*time.Second))
+		}
+	}()
+
+	// 打开 follow= true, tail=0 的日志流
+	r, err := h.ContainerService.GetContainerLogs(ctx, id, "0", true)
+	if err != nil {
+		_ = conn.WriteJSON(gin.H{"type": "error", "message": "Failed to follow logs"})
+		return
+	}
+	defer r.Close()
+
+	header := make([]byte, 8)
+	buf := make([]byte, 32*1024)
+
+	writeLine := func(line string) error {
+		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return conn.WriteJSON(gin.H{"type": "append", "line": line})
+	}
+
+	// 可选：读协程，监听客户端关闭
+	errCh := make(chan error, 1)
+	go func() {
 		for {
-			select {
-			case <-ctx.Done():
+			if _, _, e := conn.ReadMessage(); e != nil {
+				errCh <- e
 				return
-			default:
-				// 读取头部
-				_, err := io.ReadFull(logs, header)
-				if err != nil {
-					if err != io.EOF {
-						c.SSEvent("error", gin.H{"message": "Failed to read log header"})
-					}
-					return
-				}
-
-				// 读取内容
-				contentLength := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
-				if contentLength > len(buffer) {
-					buffer = make([]byte, contentLength)
-				}
-
-				_, err = io.ReadFull(logs, buffer[:contentLength])
-				if err != nil {
-					if err != io.EOF {
-						c.SSEvent("error", gin.H{"message": "Failed to read log content"})
-					}
-					return
-				}
-
-				// 处理并发送日志行
-				if logLine, err := h.ContainerService.ProcessLogLine(header, buffer[:contentLength]); err == nil && logLine != "" {
-					c.SSEvent("message", logLine)
-					c.Writer.Flush()
-				}
 			}
 		}
-	} else {
-		// 一次性返回日志
-		var logLines []string
-		header := make([]byte, 8)
-		buffer := make([]byte, 32*1024)
+	}()
 
-		for {
-			// 读取头部
-			_, err := io.ReadFull(logs, header)
-			if err != nil {
-				if err != io.EOF {
-					break
-				}
-				break
-			}
-
-			// 读取内容
-			contentLength := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
-			if contentLength > len(buffer) {
-				buffer = make([]byte, contentLength)
-			}
-
-			_, err = io.ReadFull(logs, buffer[:contentLength])
-			if err != nil {
-				if err != io.EOF {
-					break
-				}
-				break
-			}
-
-			// 处理日志行
-			if logLine, err := h.ContainerService.ProcessLogLine(header, buffer[:contentLength]); err == nil && logLine != "" {
-				logLines = append(logLines, logLine)
-			}
+	for {
+		select {
+		case <-ctx.Done():
+			_ = conn.WriteJSON(gin.H{"type": "end"})
+			return
+		case <-errCh:
+			return
+		default:
 		}
 
-		Success(c, gin.H{
-			"logs": logLines,
-		})
+		if _, err := io.ReadFull(r, header); err != nil {
+			if err != io.EOF {
+				_ = conn.WriteJSON(gin.H{"type": "error", "message": "read header failed"})
+			}
+			_ = conn.WriteJSON(gin.H{"type": "end"})
+			return
+		}
+		cl := int(header[4])<<24 | int(header[5])<<16 | int(header[6])<<8 | int(header[7])
+		if cl > len(buf) {
+			buf = make([]byte, cl)
+		}
+		if _, err := io.ReadFull(r, buf[:cl]); err != nil {
+			if err != io.EOF {
+				_ = conn.WriteJSON(gin.H{"type": "error", "message": "read content failed"})
+			}
+			_ = conn.WriteJSON(gin.H{"type": "end"})
+			return
+		}
+		if line, err := h.ContainerService.ProcessLogLine(header, buf[:cl]); err == nil && line != "" {
+			if err := writeLine(line); err != nil {
+				return
+			}
+		}
 	}
 }
 
 // GetContainerStats 获取容器统计信息
 func (h *Handler) GetContainerStats(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	containerStats, err := h.ContainerService.GetContainerStats(ctx, containerID)
 	if err != nil {
@@ -276,13 +302,13 @@ func (h *Handler) GetContainerStats(c *gin.Context) {
 	cpuPercent := h.ContainerService.CalculateCPUPercent(&containerStats)
 
 	// 计算内存使用率
-	memoryPercent := h.ContainerService.CalculateMemoryPercent(&containerStats)
+	memoryUsedBytes := h.ContainerService.CalculateMemoryUsedBytes(&containerStats)
 
 	data := model.ContainerStatsData{
 		ContainerID: containerID,
 		Timestamp:   containerStats.Read,
 		CPU:         cpuPercent,
-		Memory:      memoryPercent,
+		Memory:      memoryUsedBytes,
 		Network:     0.0, // TODO: 计算网络使用率
 	}
 
@@ -292,7 +318,7 @@ func (h *Handler) GetContainerStats(c *gin.Context) {
 // HandleTerminal 处理容器终端连接
 func (h *Handler) HandleTerminal(c *gin.Context) {
 	containerID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	// 检查容器是否存在且运行中
 	containerJSON, err := h.ContainerService.GetContainer(ctx, containerID)

@@ -7,7 +7,7 @@ import (
 )
 
 // SetupRoutes 设置所有 API 路由
-func (h *Handler) SetupRoutes(r *gin.Engine) {
+func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 	// API v1 路由组
 	v1 := r.Group("/api/v1")
 	// 添加请求 ID 中间件
@@ -18,14 +18,20 @@ func (h *Handler) SetupRoutes(r *gin.Engine) {
 	auth := v1.Group("/auth")
 	{
 		auth.POST("/login", h.Login)
+		// 添加一个调试端点，当认证被禁用时返回用户信息
+		if !authEnabled {
+			auth.GET("/me", h.GetMe)
+		}
 	}
 
 	// 需要鉴权的路由
 	protected := v1.Group("/")
-	protected.Use(middleware.JWTMiddleware(h.AuthService))
+	protected.Use(middleware.JWTMiddleware(h.AuthService, authEnabled))
 	{
-		// 用户信息
-		protected.GET("/auth/me", h.GetMe)
+		// 用户信息（当认证启用时）
+		if authEnabled {
+			protected.GET("/auth/me", h.GetMe)
+		}
 
 		// WebSocket 端点
 		protected.GET("/ws", h.HandleWebSocket)
@@ -48,7 +54,8 @@ func (h *Handler) SetupRoutes(r *gin.Engine) {
 			containers.POST("/:id/stop", h.StopContainer)
 			containers.POST("/:id/restart", h.RestartContainer)
 			containers.DELETE("/:id", h.DeleteContainer)
-			containers.GET("/:id/logs", h.GetContainerLogs)
+			containers.GET("/:id/logs", h.GetContainerLogsTail)
+			containers.GET("/:id/logs/stream", h.StreamContainerLogs)
 			containers.GET("/:id/stats", h.GetContainerStats)
 			containers.POST("/:id/terminal", h.HandleTerminal)
 		}

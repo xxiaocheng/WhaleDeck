@@ -38,9 +38,47 @@ export const deleteContainer = (id, force = false) => {
   return api.delete(`/containers/${id}?force=${force}`)
 }
 
-export const getContainerLogs = (id, tail = 100, follow = false) => {
-  return api.get(`/containers/${id}/logs?tail=${tail}&follow=${follow}`)
+export const getContainerLogs = (id, tail = 100) => {
+  return api.get(`/containers/${id}/logs?tail=${tail}`)
 }
+
+// 流式容器日志
+export const streamContainerLogs = (containerId, onMessage, onError, onClose) => {
+  const wsBase = `ws://${window.location.host}`
+  const ws = new WebSocket(`${wsBase}/api/v1/containers/${containerId}/logs/stream`)
+  
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data) // {type:"append", line:string} | {type:"end"} | {type:"error", message}
+      if (onMessage) {
+        onMessage(msg)
+      }
+    } catch (error) {
+      console.error('Failed to parse WebSocket message:', error)
+      if (onError) {
+        onError(error)
+      }
+    }
+  }
+  
+  ws.onerror = (error) => {
+    console.error('WebSocket error:', error)
+    if (onError) {
+      onError(error)
+    }
+  }
+  
+  ws.onclose = (event) => {
+    console.log('WebSocket closed:', event.code, event.reason)
+    if (onClose) {
+      onClose(event)
+    }
+  }
+  
+  return ws
+}
+
+
 
 export const getContainerStats = (id) => {
   return api.get(`/containers/${id}/stats`)

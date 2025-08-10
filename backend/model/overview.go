@@ -27,6 +27,6 @@ type ContainerStatsData struct {
 	ContainerID string    `json:"containerId"`
 	Timestamp   time.Time `json:"timestamp"`
 	CPU         float64   `json:"cpu"`
-	Memory      float64   `json:"memory"`
+	Memory      uint64    `json:"memory"`
 	Network     float64   `json:"network"`
 }

@@ -101,44 +101,69 @@ git clone https://github.com/your-org/whale-deck.git
 cd whale-deck
 ```
 
-#### 后端开发
+#### 环境配置
+
+复制环境变量示例文件并根据需要修改：
 
 ```bash
-# 安装依赖
-go mod tidy
-
-# 运行后端
-go run main.go
+cp env.example .env
 ```
 
-后端将在 `http://localhost:8080` 启动。
+主要配置项：
+
+```bash
+# 认证配置
+AUTH_ENABLED=false          # 设置为 false 可跳过登录认证（仅开发环境）
+JWT_SECRET=your-secret-key  # JWT 密钥，建议使用强密钥
+
+# 服务器配置
+PORT=8080                   # 服务端口
+GIN_MODE=debug             # 运行模式
+
+# Docker 配置
+DOCKER_HOST=unix:///var/run/docker.sock
+```
+
+#### 启动开发服务器
+
+**方式 1：使用脚本（推荐）**
+
+```bash
+# 禁用认证的快速启动
+./scripts/dev-no-auth.sh
+
+# 或者启用认证
+./scripts/dev.sh
+```
+
+**方式 2：手动启动**
+
+```bash
+# 禁用认证
+export AUTH_ENABLED=false
+go run main.go
+
+# 或者启用认证
+export AUTH_ENABLED=true
+go run main.go
+```
 
 #### 前端开发
 
 ```bash
-# 进入前端目录
 cd web
-
-# 安装依赖
 npm install
-
-# 启动开发服务器
 npm run dev
 ```
 
-前端开发服务器将在 `http://localhost:5173` 启动，API 请求会代理到后端。
+访问 `http://localhost:5173` 查看前端页面。
 
-#### 构建生产版本
+### 认证说明
 
-```bash
-# 构建前端
-cd web
-npm run build
-
-# 构建 Docker 镜像
-cd ..
-docker build -t whale-deck .
-```
+- **生产环境**：建议设置 `AUTH_ENABLED=true` 并配置强密码
+- **开发环境**：可设置 `AUTH_ENABLED=false` 跳过登录步骤
+- **JWT 密钥**：重启服务器后，如果 JWT_SECRET 发生变化，之前的登录状态会失效
+- **持久化登录**：登录时勾选"记住我"可延长 token 有效期至 7 天
 
 ## 环境变量
 
