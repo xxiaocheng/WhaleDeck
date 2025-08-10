@@ -385,8 +385,8 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 	// 处理 WebSocket 和容器之间的双向数据流
 	go func() {
 		defer termCancel()
-		// 从容器读取数据并发送到 WebSocket
-		buffer := make([]byte, 1024)
+		// 从容器读取数据并发送到 WebSocket（直接透传字节，UTF-8 断点交给前端 TextDecoder 流式处理）
+		buffer := make([]byte, 8192)
 		for {
 			select {
 			case <-termCtx.Done():
@@ -403,11 +403,9 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 					return
 				}
 				if n > 0 {
-					err = conn.WriteJSON(model.TerminalMessage{
-						Type: "output",
-						Data: string(buffer[:n]),
-					})
-					if err != nil {
+					// 直接以二进制帧透传
+					_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+					if err := conn.WriteMessage(websocket.BinaryMessage, buffer[:n]); err != nil {
 						return
 					}
 				}
