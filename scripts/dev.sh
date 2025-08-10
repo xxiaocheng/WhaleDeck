@@ -4,6 +4,9 @@
 
 set -e
 
+
+
+
 echo "🐋 WhaleDeck - 开发环境"
 echo "====================="
 
@@ -53,6 +56,13 @@ sleep 3
 
 # 启动后端服务器
 echo "🔧 启动后端开发服务器 (http://localhost:8080)..."
+
+# 设置环境变量
+export AUTH_ENABLED=false
+export JWT_SECRET=dev-secret-key
+export GIN_MODE=debug
+export LOG_LEVEL=debug
+export PORT=8080
 go run main.go &
 BACKEND_PID=$!
 

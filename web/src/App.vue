@@ -55,9 +55,9 @@
             <h3>{{ pageTitle }}</h3>
           </div>
           <div class="header-actions">
-            <el-badge :value="notifications" class="notification-badge">
+            <!-- <el-badge :value="notifications" class="notification-badge">
               <el-icon size="18"><Bell /></el-icon>
-            </el-badge>
+            </el-badge> -->
             
             <el-dropdown @command="handleCommand" class="user-dropdown">
               <span class="user-info">
@@ -66,11 +66,7 @@
                 <el-icon><ArrowDown /></el-icon>
               </span>
               <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="profile">个人信息</el-dropdown-item>
-                  <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
+                <el-dropdown-item command="logout">退出登录</el-dropdown-item>              </template>
             </el-dropdown>
           </div>
         </el-header>

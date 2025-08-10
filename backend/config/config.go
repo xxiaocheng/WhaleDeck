@@ -21,6 +21,7 @@ type Config struct {
 	Username    string
 	Password    string
 	JWTSecret   string
+	AuthEnabled bool
 	Log         LogConfig
 }
 
@@ -33,6 +34,7 @@ func LoadConfig() *Config {
 		Username:    getEnv("USERNAME", "admin"),
 		Password:    getEnv("PASSWORD", "admin123"),
 		JWTSecret:   getEnv("JWT_SECRET", "whale-deck-secret-key"),
+		AuthEnabled: getEnv("AUTH_ENABLED", "true") == "true",
 		Log: LogConfig{
 			Level:      getEnv("LOG_LEVEL", logrus.DebugLevel.String()),
 			Format:     getEnv("LOG_FORMAT", "json"),
