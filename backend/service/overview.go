@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"runtime"
+	"encoding/json"
 	"time"
 
 	"whale-deck/backend/model"
@@ -81,21 +81,129 @@ func (s *OverviewService) GetSummary(ctx context.Context) (model.OverviewSummary
 }
 
 // GetSystemStats 获取系统统计信息
-func (s *OverviewService) GetSystemStats() model.SystemStats {
-	// 获取系统统计信息
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
+func (s *OverviewService) GetSystemStats(ctx context.Context) (model.SystemStats, error) {
+	cli := s.dockerClient
 
-	// 简化的 CPU 使用率计算（实际项目中应该使用更精确的方法）
-	cpuUsage := 0.0 // TODO: 实现真实的 CPU 使用率获取
+	// 列出容器（运行中的更有意义；如需包含停止的，加上 All:true）
+	containers, err := cli.ContainerList(ctx, container.ListOptions{All: false})
+	if err != nil {
+		return model.SystemStats{}, err
+	}
 
-	// 内存使用率计算
-	memoryUsage := float64(m.Alloc) / float64(m.Sys) * 100
+	var (
+		cpuTotalPercent float64
+		memUsedTotal    uint64
+		memLimitTotal   uint64
+		rxTotal         uint64
+		txTotal         uint64
+	)
+
+	for _, c := range containers {
+		// 每个容器取一帧 stats（包含 PreCPUStats，可算 CPU%）
+		stats, err := cli.ContainerStats(ctx, c.ID, false)
+		if err != nil {
+			continue // 忽略单个容器错误
+		}
+		func() {
+			defer stats.Body.Close()
+			var sj container.StatsResponse
+			if err := json.NewDecoder(stats.Body).Decode(&sj); err != nil {
+				return
+			}
+
+			// CPU 百分比（Docker 官方公式）
+			cpuTotalPercent += cpuPercent(&sj)
+
+			// 内存占用（排除 cache）
+			used, limit := memUsedAndLimit(&sj)
+			memUsedTotal += used
+			memLimitTotal += limit
+
+			// 网络累计字节
+			rxb, txb := netTotals(&sj)
+			rxTotal += rxb
+			txTotal += txb
+		}()
+	}
 
 	return model.SystemStats{
-		Timestamp: time.Now(),
-		CPU:       cpuUsage,
-		Memory:    memoryUsage,
-		Network:   0.0, // TODO: 实现网络使用率获取
+		Timestamp:       time.Now(),
+		CPUPercentTotal: cpuTotalPercent,
+		MemUsedTotal:    memUsedTotal,
+		MemLimitTotal:   memLimitTotal,
+		NetRxBytesTotal: rxTotal,
+		NetTxBytesTotal: txTotal,
+		ContainerCount:  len(containers),
+	}, nil
+}
+
+// ---- 辅助函数 ----
+
+func cpuPercent(sj *container.StatsResponse) float64 {
+	// 参考： (cpu_delta / system_delta) * online_cpus * 100
+	cpuDelta := float64(sj.CPUStats.CPUUsage.TotalUsage - sj.PreCPUStats.CPUUsage.TotalUsage)
+	systemDelta := float64(sj.CPUStats.SystemUsage - sj.PreCPUStats.SystemUsage)
+
+	online := sj.CPUStats.OnlineCPUs
+	if online == 0 {
+		online = uint32(len(sj.CPUStats.CPUUsage.PercpuUsage))
+		if online == 0 {
+			online = 1
+		}
 	}
+	if cpuDelta > 0 && systemDelta > 0 {
+		return (cpuDelta / systemDelta) * float64(online) * 100.0
+	}
+	return 0
+}
+
+func memUsedAndLimit(sj *container.StatsResponse) (used, limit uint64) {
+	limit = sj.MemoryStats.Limit
+	used = sj.MemoryStats.Usage
+	if sj.MemoryStats.Stats != nil {
+		if cache, ok := sj.MemoryStats.Stats["cache"]; ok && used >= cache {
+			used -= cache // 排除 cache，更贴近真实占用
+		}
+	}
+	return
+}
+
+func netTotals(sj *container.StatsResponse) (rx, tx uint64) {
+	for _, n := range sj.Networks {
+		rx += n.RxBytes
+		tx += n.TxBytes
+	}
+	return
+}
+
+func (s *OverviewService) GetSystemInfo(ctx context.Context) (model.SystemInfo, error) {
+	// 获取版本信息
+	version, err := s.dockerClient.Client.ServerVersion(ctx)
+	if err != nil {
+		return model.SystemInfo{}, err
+	}
+
+	// 获取系统信息
+	info, err := s.dockerClient.Client.Info(ctx)
+	if err != nil {
+		return model.SystemInfo{}, err
+	}
+
+	return model.SystemInfo{
+		DockerVersion:  version.Version,
+		APIVersion:     version.APIVersion,
+		GoVersion:      version.GoVersion,
+		OS:             info.OperatingSystem,
+		Arch:           info.Architecture,
+		KernelVersion:  info.KernelVersion,
+		CPUs:           info.NCPU,
+		TotalMemory:    info.MemTotal,
+		ContainerCount: info.Containers,
+		RunningCount:   info.ContainersRunning,
+		StoppedCount:   info.ContainersStopped,
+		ImageCount:     info.Images,
+		Registry:       info.IndexServerAddress,
+		Driver:         info.Driver,
+		Plugins:        info.Plugins.Volume,
+	}, nil
 }

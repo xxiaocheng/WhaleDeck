@@ -63,6 +63,7 @@ export JWT_SECRET=dev-secret-key
 export GIN_MODE=debug
 export LOG_LEVEL=debug
 export PORT=8080
+export BASE_DATA_DIR=/Volumes/2T/Developer/WhaleDeck/data
 go run main.go &
 BACKEND_PID=$!
 

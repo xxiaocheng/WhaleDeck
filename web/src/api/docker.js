@@ -5,6 +5,11 @@ export const getOverviewSummary = () => {
   return api.get('/overview/summary')
 }
 
+// 系统信息 API
+export const getSystemInfo = () => {
+  return api.get('/overview/system-info')
+}
+
 // 容器 API
 export const getContainers = () => {
   return api.get('/containers')

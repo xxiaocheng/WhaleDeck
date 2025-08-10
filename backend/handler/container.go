@@ -2,11 +2,12 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
 	"time"
+
+	json "github.com/bytedance/sonic"
 
 	"whale-deck/backend/model"
 	"whale-deck/backend/utils"

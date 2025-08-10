@@ -121,3 +121,4 @@ jspm_packages/
 *.db
 *.sqlite
 main
+data
