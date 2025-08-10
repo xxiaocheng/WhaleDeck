@@ -28,7 +28,7 @@
         
         <el-table-column label="镜像 ID" prop="id" width="120" />
         
-        <el-table-column label="创建时间" width="160">
+        <el-table-column label="创建时间" width="200">
           <template #default="scope">
             {{ formatTime(scope.row.created) }}
           </template>
@@ -86,6 +86,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { formatTime as fmtTime } from '../utils/format.js'
 import { useDockerStore } from '../stores/docker.js'
 import { pullImage as apiPullImage, deleteImage as apiDeleteImage, updateImage as apiUpdateImage } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -113,9 +115,7 @@ const refreshImages = async () => {
   }
 }
 
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString()
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const formatBytes = (bytes) => {
   if (!bytes) return '0 B'
@@ -192,10 +192,15 @@ const updateImage = async (image) => {
   }
 }
 
+const router = useRouter()
+
 const createContainerFromImage = (image) => {
-  // 跳转到容器页面并预填镜像
-  // 这里可以通过路由参数传递镜像信息
-  ElMessage.info('功能开发中...')
+  const tag = image?.repoTags && image.repoTags.length > 0 ? image.repoTags[0] : null
+  if (!tag) {
+    ElMessage.error('该镜像没有标签，无法预填创建，请先为镜像打标签')
+    return
+  }
+  router.push({ name: 'Containers', query: { fromImage: tag } })
 }
 
 onMounted(async () => {

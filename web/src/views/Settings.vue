@@ -25,7 +25,7 @@
                   <span v-else>-</span>
                 </template>
               </el-table-column>
-              <el-table-column label="创建时间" width="160">
+              <el-table-column label="创建时间" width="200">
                 <template #default="scope">
                   {{ formatTime(scope.row.created) }}
                 </template>
@@ -181,6 +181,7 @@ import {
   getSystemInfo
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { formatTime as fmtTime } from '../utils/format.js'
 
 const activeTab = ref('registries')
 const loading = ref(false)
@@ -227,9 +228,7 @@ const refreshRegistries = async () => {
   }
 }
 
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString()
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const formatBytes = (bytes) => {
   if (!bytes && bytes !== 0) return '-'

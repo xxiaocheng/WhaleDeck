@@ -112,6 +112,7 @@ import {
   deleteProject as apiDeleteProject
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { formatTime as fmtTime } from '../utils/format.js'
 
 const dockerStore = useDockerStore()
 
@@ -158,9 +159,7 @@ const refreshProjects = async () => {
   }
 }
 
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString()
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const createProject = async () => {
   try {

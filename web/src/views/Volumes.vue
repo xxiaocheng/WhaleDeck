@@ -16,7 +16,7 @@
         <el-table-column label="数据卷名称" prop="name" min-width="200" />
         <el-table-column label="驱动" prop="driver" width="100" />
         <el-table-column label="挂载点" prop="mountpoint" min-width="300" />
-        <el-table-column label="创建时间" width="160">
+        <el-table-column label="创建时间" width="200">
           <template #default="scope">
             {{ formatTime(scope.row.created) }}
           </template>
@@ -70,6 +70,7 @@
 import { ref, onMounted } from 'vue'
 import { getVolumes, createVolume as apiCreateVolume, deleteVolume as apiDeleteVolume } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { formatTime as fmtTime } from '../utils/format.js'
 
 const loading = ref(false)
 const creating = ref(false)
@@ -97,9 +98,7 @@ const refreshVolumes = async () => {
   }
 }
 
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString()
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const createVolume = async () => {
   try {

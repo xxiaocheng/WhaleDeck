@@ -328,6 +328,8 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick, watch, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
+import { formatTime as fmtTime } from '../utils/format.js'
 // xterm 终端
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -500,17 +502,7 @@ const openCreateDialog = async () => {
   await loadAvailableImages()
 }
 
-const formatTime = (timestamp) => {
-  // 格式化成 2025-08-09 10:00:00
-  return new Date(timestamp).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  })
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const startContainer = async (container) => {
   try {
@@ -986,6 +978,20 @@ watch([showDetailsDialog, activeDetailsTab, selectedContainer], ([visible, tab, 
 onBeforeUnmount(() => {
   stopStatsPolling()
 })
+
+// 支持从镜像页跳转并预填镜像
+const route = useRoute()
+watch(
+  () => route.query.fromImage,
+  async (imageTag) => {
+    if (typeof imageTag === 'string' && imageTag) {
+      // 打开创建对话框并预填镜像
+      await openCreateDialog()
+      createForm.value.image = imageTag
+    }
+  },
+  { immediate: true }
+)
 </script>
 
 <style scoped>

@@ -17,7 +17,7 @@
         <el-table-column label="网络 ID" prop="id" width="120" />
         <el-table-column label="驱动" prop="driver" width="100" />
         <el-table-column label="范围" prop="scope" width="100" />
-        <el-table-column label="创建时间" width="160">
+        <el-table-column label="创建时间" width="200">
           <template #default="scope">
             {{ formatTime(scope.row.created) }}
           </template>
@@ -66,6 +66,7 @@
 import { ref, onMounted } from 'vue'
 import { getNetworks, createNetwork as apiCreateNetwork, deleteNetwork as apiDeleteNetwork } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { formatTime as fmtTime } from '../utils/format.js'
 
 const loading = ref(false)
 const creating = ref(false)
@@ -93,9 +94,7 @@ const refreshNetworks = async () => {
   }
 }
 
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString()
-}
+const formatTime = (timestamp) => fmtTime(timestamp)
 
 const createNetwork = async () => {
   try {

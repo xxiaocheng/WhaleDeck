@@ -217,6 +217,7 @@ import { statsWebSocket } from '../utils/websocket.js'
 import { startContainer as apiStartContainer, stopContainer as apiStopContainer } from '../api/docker.js'
 import { startProject as apiStartProject, stopProject as apiStopProject } from '../api/docker.js'
 import { ElMessage } from 'element-plus'
+import { formatTime as fmtTime } from '../utils/format.js'
 
 // 注册 ECharts 组件
 use([
@@ -397,7 +398,7 @@ const connectWebSocket = () => {
     // 解析时间戳（后端为 RFC3339），用于时间轴
     const tsStr = data.timestamp || null
     const ts = tsStr ? new Date(tsStr) : new Date()
-    const label = ts.toLocaleTimeString()
+    const label = fmtTime(ts, { format: { hour: '2-digit', minute: '2-digit', second: '2-digit' } })
 
     // 更新时间标签
     timeLabels.value.push(label)
