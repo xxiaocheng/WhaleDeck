@@ -5,7 +5,7 @@
         <el-icon><Plus /></el-icon>
         {{ $t('volume.create') }}
       </el-button>
-      <el-button @click="refreshVolumes">
+      <el-button @click="refreshVolumes" :loading="loading">
         <el-icon><Refresh /></el-icon>
         {{ $t('common.refresh') }}
       </el-button>

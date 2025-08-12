@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 
 	"github.com/google/shlex"
@@ -18,4 +20,11 @@ func ParseCommand(s string) ([]string, error) {
 		return nil, err
 	}
 	return args, nil
+}
+
+// NewUUID 生成一个简短的随机 ID（非严格 UUID，仅用于任务标识）
+func NewUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }

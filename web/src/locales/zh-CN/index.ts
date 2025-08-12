@@ -36,7 +36,9 @@ export default {
     noData: '暂无数据',
     all: '全部',
     operationFailed: '操作失败',
-    optional: '可选'
+    optional: '可选',
+    available: '可用',
+    failed: '失败'
   },
   form: {
     required: '必填项',
@@ -105,7 +107,8 @@ export default {
     noTagCreate: '该镜像没有标签，无法预填创建，请先为镜像打标签',
     pullFailed: '拉取镜像失败: {msg}',
     deleteFailed: '删除镜像失败: {msg}',
-    updateFailed: '更新镜像失败: {msg}'
+    updateFailed: '更新镜像失败: {msg}',
+    backgroundPull: '后台拉取'
   },
   network: {
     create: '创建网络',

@@ -35,17 +35,17 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 
 		// WebSocket 端点 for ping
 		protected.GET("/ws", h.HandleWebSocket)
-		// 首页网络，内存统计，cpu统计
+		// 首页网络，内存统计，cpu统计 ✅
 		protected.GET("/ws/stats", h.HandleStatsWebSocket)
 
-		// 总览 API
+		// 总览 API ✅
 		overview := protected.Group("/overview")
 		{
 			overview.GET("/summary", h.GetOverviewSummary)
 			overview.GET("/system-info", h.GetSystemInfo)
 		}
 
-		// 容器 API
+		// 容器 API ✅
 		containers := protected.Group("/containers")
 		{
 			containers.GET("", h.ListContainers)
@@ -67,6 +67,9 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 		{
 			images.GET("", h.ListImages)
 			images.POST("/pull", h.PullImage)
+			images.GET("/pull/:pullId/progress-stream", h.StreamImagePullProgress)
+			images.GET("/pull/:pullId/progress", h.GetImagePullProgress)
+
 			images.POST("/import", h.ImportImage)
 			images.POST("/export", h.ExportImage)
 			images.DELETE("/:id", h.DeleteImage)
@@ -101,7 +104,7 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 			volumes.DELETE("/:name", h.DeleteVolume)
 		}
 
-		// 镜像源 API
+		// 镜像源 API ✅
 		registries := protected.Group("/registries")
 		{
 			registries.GET("", h.ListRegistries)

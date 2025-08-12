@@ -9,13 +9,17 @@ type ImageInfo struct {
 	Created  time.Time         `json:"created"`
 	Size     int64             `json:"size"`
 	Labels   map[string]string `json:"labels"`
+	// 额外状态字段：用于展示拉取中/失败的镜像
+	Status   string `json:"status,omitempty"`   // available | pulling | failed
+	Progress int    `json:"progress,omitempty"` // 0-100
+	PullID   string `json:"pullId,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 // PullImageRequest 拉取镜像请求结构体
 type PullImageRequest struct {
-	Image      string `json:"image"`
-	RegistryID string `json:"registryId,omitempty"`
-	Auth       string `json:"auth,omitempty"`
+	Image string `json:"image"`
+	// RegistryID string `json:"registryId,omitempty"`
 }
 
 // ImportImageRequest 导入镜像请求结构体

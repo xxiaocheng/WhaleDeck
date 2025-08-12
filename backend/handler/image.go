@@ -1,18 +1,19 @@
 package handler
 
 import (
-	"context"
 	"io"
 	"net/http"
+	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 // ListImages 获取镜像列表
 func (h *Handler) ListImages(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	images, err := h.ImageService.ListImages(ctx)
 	if err != nil {
@@ -23,7 +24,7 @@ func (h *Handler) ListImages(c *gin.Context) {
 	Success(c, images)
 }
 
-// PullImage 拉取镜像
+// PullImage 异步拉取镜像
 func (h *Handler) PullImage(c *gin.Context) {
 	var req model.PullImageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -31,52 +32,72 @@ func (h *Handler) PullImage(c *gin.Context) {
 		return
 	}
 
-	ctx := context.Background()
+	if req.Image == "" {
+		Error(c, http.StatusBadRequest, "Image is required")
+		return
+	}
 
-	// 如果是流式响应，使用 Server-Sent Events
-	if c.Query("stream") == "true" {
-		c.Header("Content-Type", "text/event-stream")
-		c.Header("Cache-Control", "no-cache")
-		c.Header("Connection", "keep-alive")
-		c.Status(http.StatusOK)
+	pullID, err := h.ImageService.StartAsyncPull(req.Image)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to start image pull: "+err.Error())
+		return
+	}
 
-		reader, err := h.ImageService.PullImage(ctx, req)
-		if err != nil {
-			c.SSEvent("error", gin.H{"message": "Failed to pull image: " + err.Error()})
+	Success(c, gin.H{"pullId": pullID})
+}
+
+// GetImagePullProgress 通过 pullId 主动查询一次进度（HTTP 轮询备用）
+func (h *Handler) GetImagePullProgress(c *gin.Context) {
+	pullID := c.Param("pullId")
+	task, ok := h.ImageService.GetPullTask(pullID)
+	if !ok {
+		Error(c, http.StatusNotFound, "Pull task not found")
+		return
+	}
+	Success(c, gin.H{
+		"id":       task.ID,
+		"image":    task.Image,
+		"status":   task.Status,
+		"progress": task.Progress,
+		"message":  task.Message,
+		"updated":  task.UpdatedAt.Format(time.RFC3339Nano),
+	})
+}
+
+// StreamImagePullProgress 通过 WebSocket 推送进度
+func (h *Handler) StreamImagePullProgress(c *gin.Context) {
+	pullID := c.Param("pullId")
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	// 简单轮询任务状态并推送，直到完成/失败
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		task, ok := h.ImageService.GetPullTask(pullID)
+		if !ok {
+			_ = conn.WriteJSON(gin.H{"type": "error", "message": "Pull task not found"})
 			return
 		}
 
-		// 处理拉取进度
-		err = h.ImageService.ProcessPullProgress(reader, func(progress map[string]interface{}) {
-			c.SSEvent("progress", progress)
-			c.Writer.Flush()
+		_ = conn.WriteJSON(gin.H{
+			"type":     "progress",
+			"id":       task.ID,
+			"image":    task.Image,
+			"status":   task.Status,
+			"progress": task.Progress,
+			"message":  task.Message,
 		})
 
-		if err != nil {
-			c.SSEvent("error", gin.H{"message": "Failed to process pull progress: " + err.Error()})
+		if task.Status != service.PullingStatus {
+			_ = conn.WriteJSON(gin.H{"type": "end"})
 			return
 		}
-
-		c.SSEvent("complete", gin.H{"message": "Image pulled successfully"})
-		return
 	}
-
-	// 非流式响应
-	reader, err := h.ImageService.PullImage(ctx, req)
-	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to pull image: "+err.Error())
-		return
-	}
-	defer reader.Close()
-
-	// 等待拉取完成
-	_, err = io.ReadAll(reader)
-	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to complete image pull")
-		return
-	}
-
-	Success(c, gin.H{"message": "Image pulled successfully"})
 }
 
 // ImportImage 导入镜像
@@ -87,7 +108,7 @@ func (h *Handler) ImportImage(c *gin.Context) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	response, err := h.ImageService.ImportImage(ctx, req)
 	if err != nil {
@@ -117,7 +138,7 @@ func (h *Handler) ExportImage(c *gin.Context) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	reader, err := h.ImageService.ExportImage(ctx, req)
 	if err != nil {
@@ -141,7 +162,7 @@ func (h *Handler) ExportImage(c *gin.Context) {
 // DeleteImage 删除镜像
 func (h *Handler) DeleteImage(c *gin.Context) {
 	imageID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	force := c.Query("force") == "true"
 	noPrune := c.Query("noprune") == "true"
@@ -161,7 +182,7 @@ func (h *Handler) DeleteImage(c *gin.Context) {
 // UpdateImage 更新镜像
 func (h *Handler) UpdateImage(c *gin.Context) {
 	imageID := c.Param("id")
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	reader, err := h.ImageService.UpdateImage(ctx, imageID)
 	if err != nil {

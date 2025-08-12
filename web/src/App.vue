@@ -23,18 +23,19 @@
             </el-icon>
             <span>{{ $t('nav.projects') }}</span>
           </el-menu-item>
-          <el-menu-item index="/containers">
-            <el-icon>
-              <Box />
-            </el-icon>
-            <span>{{ $t('nav.containers') }}</span>
-          </el-menu-item>
           <el-menu-item index="/images">
             <el-icon>
               <Files />
             </el-icon>
             <span>{{ $t('nav.images') }}</span>
           </el-menu-item>
+          <el-menu-item index="/containers">
+            <el-icon>
+              <Box />
+            </el-icon>
+            <span>{{ $t('nav.containers') }}</span>
+          </el-menu-item>
+
           <el-menu-item index="/networks">
             <el-icon>
               <Connection />

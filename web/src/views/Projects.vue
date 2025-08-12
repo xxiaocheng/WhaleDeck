@@ -6,7 +6,7 @@
         <el-icon><Plus /></el-icon>
         {{ $t('project.create') }}
       </el-button>
-      <el-button @click="refreshProjects">
+      <el-button @click="refreshProjects" :loading="loading">
         <el-icon><Refresh /></el-icon>
         {{ $t('common.refresh') }}
       </el-button>

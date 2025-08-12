@@ -5,7 +5,7 @@
         <el-icon><Plus /></el-icon>
         {{ $t('network.create') }}
       </el-button>
-      <el-button @click="refreshNetworks">
+      <el-button @click="refreshNetworks" :loading="loading">
         <el-icon><Refresh /></el-icon>
         {{ $t('common.refresh') }}
       </el-button>
@@ -67,6 +67,8 @@ import { ref, onMounted } from 'vue'
 import { getNetworks, createNetwork as apiCreateNetwork, deleteNetwork as apiDeleteNetwork } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTime as fmtTime } from '../utils/format.js'
+import { t as $t } from '../utils/i18n'
+
 
 const loading = ref(false)
 const creating = ref(false)

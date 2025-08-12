@@ -8,7 +8,7 @@
               <el-icon><Plus /></el-icon>
               {{ $t('registry.add') }}
             </el-button>
-            <el-button @click="refreshRegistries">
+            <el-button @click="refreshRegistries" :loading="loading">
               <el-icon><Refresh /></el-icon>
               {{ $t('common.refresh') }}
             </el-button>

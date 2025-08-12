@@ -8,7 +8,7 @@
         </el-icon>
         {{ $t('container.create') }}
       </el-button>
-      <el-button @click="refreshContainers">
+      <el-button @click="refreshContainers" :loading="loading">
         <el-icon>
           <Refresh />
         </el-icon>

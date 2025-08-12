@@ -36,7 +36,9 @@ export default {
     noData: 'No data',
     all: 'All',
     operationFailed: 'Operation failed',
-    optional: 'Optional'
+    optional: 'Optional',
+    available: 'Available',
+    failed: 'Failed'
   },
   form: {
     required: 'Required',
@@ -105,7 +107,8 @@ export default {
     noTagCreate: 'This image has no tag. Please tag it first to prefill creation',
     pullFailed: 'Pull image failed: {msg}',
     deleteFailed: 'Delete image failed: {msg}',
-    updateFailed: 'Update image failed: {msg}'
+    updateFailed: 'Update image failed: {msg}',
+    backgroundPull: 'Background Pull'
   },
   network: {
     create: 'Create Network',
