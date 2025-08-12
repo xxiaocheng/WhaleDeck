@@ -46,7 +46,7 @@
               <el-progress :percentage="scope.row.progress || 0" :text-inside="true" :stroke-width="16" status="success" />
             </template>
             <template v-else-if="scope.row.status === 'failed'">
-              <el-tag type="danger">{{ $t('common.failed') }}</el-tag>
+              <!-- <el-tag type="danger">{{ $t('common.failed') }}</el-tag> -->
               <!-- 鼠标悬浮在失败标签上显示失败原因 -->
               <el-tooltip :content="scope.row.message" placement="top">
                 <el-tag type="danger">{{ $t('common.failed') }}</el-tag>
