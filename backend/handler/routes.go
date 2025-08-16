@@ -74,6 +74,9 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 			images.POST("/export", h.ExportImage)
 			images.DELETE("/:id", h.DeleteImage)
 			images.POST("/:id/update", h.UpdateImage)
+			images.POST("/:id/check-update", h.CheckImageUpdate)
+			images.GET("/:id/update-status", h.GetImageUpdateStatus)
+			images.GET("/updatable-images-count", h.GetUpdatableImagesCount)
 		}
 
 		// Compose 项目 API (原项目概念重命名为 compose)

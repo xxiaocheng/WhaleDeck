@@ -142,7 +142,11 @@ export const updateImage = (id) => {
   return api.post(`/images/${id}/update`)
 }
 
-// 项目 API
+export const getUpdatableImagesCount = () => {
+  return api.get('/images/updatable-images-count')
+}
+
+// composes API
 export const getProjects = () => {
   return api.get('/composes')
 }

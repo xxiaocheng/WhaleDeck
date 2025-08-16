@@ -209,6 +209,7 @@ export default {
     runningTotal: 'Running / Total',
     containers: 'Containers',
     images: 'Images',
+    updatable: 'Updatable',
     resourceMonitor: 'Resource Monitor',
     recentContainers: 'Recent Containers',
     noContainers: 'No containers',

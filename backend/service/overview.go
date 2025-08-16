@@ -14,12 +14,14 @@ import (
 // OverviewService 总览服务
 type OverviewService struct {
 	dockerClient *DockerClient
+	imageService *ImageService
 }
 
 // NewOverviewService 创建新的总览服务实例
-func NewOverviewService(dockerClient *DockerClient) *OverviewService {
+func NewOverviewService(dockerClient *DockerClient, imageService *ImageService) *OverviewService {
 	return &OverviewService{
 		dockerClient: dockerClient,
+		imageService: imageService,
 	}
 }
 
@@ -68,6 +70,12 @@ func (s *OverviewService) GetSummary(ctx context.Context) (model.OverviewSummary
 		status = "unhealthy"
 	}
 
+	// 获取可更新镜像数量
+	imagesUpdatable := 0
+	if s.imageService != nil {
+		imagesUpdatable = s.imageService.GetUpdatableImagesCount()
+	}
+
 	return model.OverviewSummary{
 		Status:            status,
 		ProjectsTotal:     len(projectsMap),
@@ -76,7 +84,7 @@ func (s *OverviewService) GetSummary(ctx context.Context) (model.OverviewSummary
 		ContainersRunning: containersRunning,
 		ImagesTotal:       len(images),
 		ImagesSize:        imagesSize,
-		UpdatableImages:   0, // TODO: 实现镜像更新检查
+		ImagesUpdatable:   imagesUpdatable,
 	}, nil
 }
 

@@ -11,7 +11,7 @@ type OverviewSummary struct {
 	ContainersRunning int    `json:"containersRunning"`
 	ImagesTotal       int    `json:"imagesTotal"`
 	ImagesSize        int64  `json:"imagesSize"`
-	UpdatableImages   int    `json:"updatableImages"`
+	ImagesUpdatable   int    `json:"imagesUpdatable"` // 可更新镜像数量
 }
 
 // SystemStats 系统统计信息结构体

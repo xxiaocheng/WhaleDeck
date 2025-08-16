@@ -212,6 +212,7 @@ export default {
     runningTotal: '运行中 / 总数',
     containers: '容器',
     images: '镜像',
+    updatable: '可更新',
     resourceMonitor: '资源监控',
     recentContainers: '最近的容器',
     noContainers: '暂无容器',

@@ -51,7 +51,7 @@ func main() {
 	containerService := service.NewContainerService(dockerClient)
 	networkService := service.NewNetworkService(dockerClient)
 	volumeService := service.NewVolumeService(dockerClient)
-	overviewService := service.NewOverviewService(dockerClient)
+	overviewService := service.NewOverviewService(dockerClient, imageService)
 	registryService := service.NewRegistryService()
 	authService := service.NewAuthService()
 

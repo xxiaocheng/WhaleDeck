@@ -10,10 +10,13 @@ type ImageInfo struct {
 	Size     int64             `json:"size"`
 	Labels   map[string]string `json:"labels"`
 	// 额外状态字段：用于展示拉取中/失败的镜像
-	Status   string `json:"status,omitempty"`   // available | pulling | failed
+	Status   string `json:"status"`             // available
 	Progress int    `json:"progress,omitempty"` // 0-100
 	PullID   string `json:"pullId,omitempty"`
 	Message  string `json:"message,omitempty"`
+	// 更新状态字段
+	HasUpdate   bool       `json:"hasUpdate"`   // 是否有可用更新
+	LastChecked *time.Time `json:"lastChecked"` // 最后检查时间
 }
 
 // PullImageRequest 拉取镜像请求结构体

@@ -200,3 +200,45 @@ func (h *Handler) UpdateImage(c *gin.Context) {
 
 	Success(c, gin.H{"message": "Image updated successfully"})
 }
+
+// CheckImageUpdate 检查镜像更新状态
+func (h *Handler) CheckImageUpdate(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
+		return
+	}
+
+	ctx := c.Request.Context()
+
+	// 强制检查镜像更新
+	updateStatus, err := h.ImageService.ForceCheckImageUpdate(ctx, imageID)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to check image update: "+err.Error())
+		return
+	}
+
+	Success(c, updateStatus)
+}
+
+// GetImageUpdateStatus 获取镜像更新状态
+func (h *Handler) GetImageUpdateStatus(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
+		return
+	}
+
+	updateStatus, exists := h.ImageService.GetImageUpdateStatus(imageID)
+	if !exists {
+		Error(c, http.StatusNotFound, "Image update status not found")
+		return
+	}
+
+	Success(c, updateStatus)
+}
+
+func (h *Handler) GetUpdatableImagesCount(c *gin.Context) {
+	count := h.ImageService.GetUpdatableImagesCount()
+	Success(c, gin.H{"count": count})
+}

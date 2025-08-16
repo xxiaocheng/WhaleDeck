@@ -55,14 +55,20 @@
       </el-col>
       
       <el-col :span="6">
-        <el-card class="status-card">
+        <el-card class="status-card" :class="{ 'clickable': hasUpdatableImages }" @click="handleImageCardClick">
           <div class="card-content">
             <div class="card-icon">
-              <el-icon size="32" color="#e67e22"><Files /></el-icon>
+              <el-icon size="32" :color="hasUpdatableImages ? '#f39c12' : '#e67e22'">
+                <Files />
+                <el-badge v-if="hasUpdatableImages" :value="summary.imagesUpdatable" class="update-badge" />
+              </el-icon>
             </div>
             <div class="card-info">
               <div class="card-title">{{ $t('dashboard.images') }}</div>
-              <div class="card-value">{{ summary.imagesTotal || 0 }}</div>
+              <div class="card-value">
+                {{ summary.imagesUpdatable || 0 }}/{{ summary.imagesTotal || 0 }}
+                <span v-if="hasUpdatableImages" class="update-text">{{ $t('dashboard.updatable') }}</span>
+              </div>
               <div class="card-desc">{{ formatBytes(summary.imagesSize || 0) }}</div>
             </div>
           </div>
@@ -203,6 +209,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { t as $t } from '@/utils/i18n'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -230,6 +237,7 @@ use([
 ])
 
 const dockerStore = useDockerStore()
+const router = useRouter()
 
 // 响应式数据
 const activeTab = ref('cpu')
@@ -332,6 +340,19 @@ const getStatusColor = (status) => {
     case 'healthy': return '#2ecc71'
     case 'unhealthy': return '#f39c12'
     default: return '#95a5a6'
+  }
+}
+
+// 计算是否有可更新的镜像
+const hasUpdatableImages = computed(() => {
+  return (summary.value.imagesUpdatable || 0) > 0
+})
+
+// 处理镜像卡片点击
+const handleImageCardClick = () => {
+  if (hasUpdatableImages.value) {
+    // 跳转到镜像页面
+    router.push('/images')
   }
 }
 
@@ -580,5 +601,28 @@ onUnmounted(() => {
 
 .el-tabs :deep(.el-tabs__nav-wrap::after) {
   display: none;
+}
+
+/* 镜像卡片相关样式 */
+.clickable {
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.clickable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.update-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+}
+
+.update-text {
+  font-size: 12px;
+  color: #f39c12;
+  margin-left: 4px;
 }
 </style>

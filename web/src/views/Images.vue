@@ -61,10 +61,10 @@
         <el-table-column :label="$t('common.actions')" width="280" fixed="right">
           <template #default="scope">
             <el-button-group>
-              <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)" :disabled="scope.row.status === 'pulling'">
+              <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)" :disabled="scope.row.status != 'available'">
                 {{ $t('container.create') }}
               </el-button>
-              <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)" :disabled="scope.row.status === 'pulling'">
+              <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)" :disabled="scope.row.hasUpdate != true">
                 {{ $t('image.update') }}
               </el-button>
               <el-button type="danger" size="small" @click="deleteImage(scope.row)" :disabled="scope.row.status === 'pulling'">
