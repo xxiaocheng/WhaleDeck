@@ -25,8 +25,17 @@
             <span v-else class="no-tag">&lt;none&gt;</span>
           </template>
         </el-table-column>
-        
-        <el-table-column label="ID" prop="id" width="120" />
+        <!-- 如果ID以pull-开头，则显示 - ，否则显示ID -->
+        <el-table-column label="ID" prop="id" width="120">
+          <template #default="scope">
+            <span v-if="scope.row.id.startsWith('pull-')">
+              -
+            </span>
+            <span v-else>
+              {{ scope.row.id }}
+            </span>
+          </template>
+        </el-table-column>
         
         <el-table-column :label="$t('image.createdAt')" width="200">
           <template #default="scope">
@@ -43,17 +52,25 @@
         <el-table-column :label="$t('common.status')" width="180">
           <template #default="scope">
             <template v-if="scope.row.status === 'pulling'">
-              <el-progress :percentage="scope.row.progress || 0" :text-inside="true" :stroke-width="16" status="success" />
+              <el-tag type="info">{{ $t('image.pulling') }}</el-tag>
+            </template>
+            <template v-else-if="scope.row.status === 'updating'">
+              <el-progress :percentage="scope.row.progress || 0" :text-inside="true" :stroke-width="16" status="warning" />
             </template>
             <template v-else-if="scope.row.status === 'failed'">
-              <!-- <el-tag type="danger">{{ $t('common.failed') }}</el-tag> -->
               <!-- 鼠标悬浮在失败标签上显示失败原因 -->
               <el-tooltip :content="scope.row.message" placement="top">
                 <el-tag type="danger">{{ $t('common.failed') }}</el-tag>
               </el-tooltip>
             </template>
-            <template v-else>
+            <template v-else-if="scope.row.status === 'has-update'">
+              <el-tag type="warning">{{ $t('image.hasUpdate') }}</el-tag>
+            </template>
+            <template v-else-if="scope.row.status === 'available'">
               <el-tag type="success">{{ $t('common.available') }}</el-tag>
+            </template>
+            <template v-else>
+              <el-tag>{{ scope.row.status }}</el-tag>
             </template>
           </template>
         </el-table-column>
@@ -61,13 +78,13 @@
         <el-table-column :label="$t('common.actions')" width="280" fixed="right">
           <template #default="scope">
             <el-button-group>
-              <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)" :disabled="scope.row.status != 'available'">
+              <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)" :disabled="!isContainerCreatable(scope.row)">
                 {{ $t('container.create') }}
               </el-button>
-              <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)" :disabled="scope.row.hasUpdate != true">
+              <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)" :disabled="!isImageUpdatable(scope.row)">
                 {{ $t('image.update') }}
               </el-button>
-              <el-button type="danger" size="small" @click="deleteImage(scope.row)" :disabled="scope.row.status === 'pulling'">
+              <el-button type="danger" size="small" @click="deleteImage(scope.row)" :disabled="!isImageDeletable(scope.row)">
                 {{ $t('image.delete') }}
               </el-button>
             </el-button-group>
@@ -100,29 +117,7 @@
       </template>
     </el-dialog>
 
-    <!-- 拉取进度小窗口：关闭不影响后端拉取 -->
-    <el-dialog
-      v-model="showPullProgress"
-      :title="$t('image.pull')"
-      width="420px"
-      :close-on-click-modal="false"
-      :close-on-press-escape="true"
-    >
-      <div class="pull-progress">
-        <div class="line"><span>{{ $t('image.name') }}:</span> <b>{{ pullProgressState.image }}</b></div>
-        <el-progress
-          :percentage="pullProgressState.progress || 0"
-          :text-inside="true"
-          :stroke-width="16"
-          :status="pullProgressState.status === 'failed' ? 'exception' : (pullProgressState.progress === 100 ? 'success' : undefined)"
-        />
-        <div v-if="pullProgressState.message" class="msg">{{ pullProgressState.message }}</div>
-      </div>
 
-      <template #footer>
-        <el-button @click="showPullProgress = false">{{ $t('image.backgroundPull') }}</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -131,7 +126,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatTime as fmtTime } from '../utils/format.js'
 import { useDockerStore } from '../stores/docker.js'
-import { pullImage as apiPullImage, deleteImage as apiDeleteImage, updateImage as apiUpdateImage, streamImagePull, getImagePull } from '../api/docker.js'
+import { pullImage as apiPullImage, deleteImage as apiDeleteImage, updateImage as apiUpdateImage, getUpdateTask } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { t as $t } from '../utils/i18n'
 
@@ -140,11 +135,7 @@ const dockerStore = useDockerStore()
 const loading = ref(false)
 const pulling = ref(false)
 const showPullDialog = ref(false)
-const showPullProgress = ref(false)
 const updatingImages = ref([])
-const pullProgressState = ref({ image: '', progress: 0, status: 'pulling', message: '' })
-const activePullId = ref('')
-const pullWs = ref(null)
 
 const pullForm = ref({
   image: '',
@@ -178,54 +169,28 @@ const pullImage = async () => {
     const resp = await apiPullImage({ image: pullForm.value.image })
     if (resp.data.code !== 200) throw new Error(resp.data.message || 'pull failed')
     const pullId = resp.data.data.pullId
-    activePullId.value = pullId
-    // 立刻显示一个临时拉取中条目（避免等待下一次刷新）
-    dockerStore.images.unshift({ id: '-', repoTags: [pullForm.value.image], created: new Date().toISOString(), size: 0, labels: {}, status: 'pulling', progress: 0, pullId })
+    
+    // 立刻显示一个临时拉取中条目
+    dockerStore.images.unshift({ 
+      id: 'pull-' + pullId, 
+      repoTags: [pullForm.value.image], 
+      created: new Date().toISOString(), 
+      size: 0, 
+      labels: {}, 
+      status: 'pulling', 
+      pullId 
+    })
 
-    // 打开进度窗口并订阅 WS
-    showPullProgress.value = true
-    pullProgressState.value = { image: pullForm.value.image, progress: 0, status: 'pulling', message: '' }
-    const ws = streamImagePull(pullId, (msg) => {
-      if (msg.type === 'progress') {
-        // 更新小窗口
-        pullProgressState.value = { image: msg.image || pullProgressState.value.image, progress: msg.progress ?? pullProgressState.value.progress, status: msg.status || pullProgressState.value.status, message: msg.message || '' }
-        const idx = dockerStore.images.findIndex(im => (im.pullId === pullId) || (im.repoTags?.[0] === pullForm.value.image && im.status === 'pulling'))
-        if (idx > -1) {
-          dockerStore.images[idx] = { ...dockerStore.images[idx], progress: msg.progress, status: msg.status, message: msg.message }
-        }
-      } else if (msg.type === 'end') {
-        // 完成后刷新列表，获取真实镜像
-        const status = pullProgressState.value.status
-        if (status === 'success') {
-          ElMessage.success($t('image.pullSuccess'))
-          showPullProgress.value = false
-        } else if (status === 'failed') {
-          ElMessage.error($t('image.pullFailed', { msg: pullProgressState.value.message || 'failed' }))
-          // 失败时保留窗口，便于查看原因；用户可自行关闭
-        }
-        refreshImages()
-        // 主动关闭本次 WS
-        try { ws.close() } catch (e) {}
-        pullWs.value = null
-      }
-    }, (err) => {
-      // WS 出错时回退到 HTTP 轮询一次
-      setTimeout(async () => {
-        try {
-          const r = await getImagePull(pullId)
-          const data = r.data.data
-          const idx = dockerStore.images.findIndex(im => im.pullId === pullId)
-          if (idx > -1) dockerStore.images[idx] = { ...dockerStore.images[idx], progress: data.progress, status: data.status, message: data.message }
-          // 同步到小窗口
-          pullProgressState.value = { image: pullProgressState.value.image, progress: data.progress ?? pullProgressState.value.progress, status: data.status || pullProgressState.value.status, message: data.message || '' }
-        } catch (e) {}
-      }, 1000)
-    }, () => {/* ignore */})
-
-    pullWs.value = ws
-    // 关闭输入窗口，转到进度小窗
+    ElMessage.info($t('image.pullStarted'))
+    
+    // 关闭输入窗口
     showPullDialog.value = false
     pullForm.value = { image: '', registryId: '' }
+    
+    // 定期刷新列表检查拉取状态
+    setTimeout(() => {
+      refreshImages()
+    }, 2000)
   } catch (error) {
     ElMessage.error($t('image.pullFailed', { msg: error.message }))
   } finally {
@@ -260,17 +225,46 @@ const updateImage = async (image) => {
       return
     }
     
-    await ElMessageBox.confirm(
-      $t('image.confirmUpdate', { name: imageName }),
-      $t('common.confirm'),
-      { type: 'info' }
-    )
+    // 询问用户是否重启相关容器
+    const restartContainers = await ElMessageBox.confirm(
+      $t('image.updateConfirmWithRestart', { name: imageName }),
+      $t('image.updateOptions'),
+      {
+        type: 'info',
+        distinguishCancelAndClose: true,
+        confirmButtonText: $t('image.updateAndRestart'),
+        cancelButtonText: $t('image.updateOnly'),
+        customClass: 'image-update-confirm'
+      }
+    ).then(() => true).catch((action) => {
+      if (action === 'cancel') {
+        return false // 用户选择只更新不重启
+      }
+      throw action // 用户关闭对话框
+    })
     
     updatingImages.value.push(image.id)
     
     try {
-      await apiUpdateImage(image.id)
-      ElMessage.success($t('image.updateSuccess'))
+      const response = await apiUpdateImage(image.id, { restartContainers })
+      const updateResult = response.data.data
+      
+      if (updateResult.status === 'timeout' || updateResult.backgroundTask) {
+        // 超时或后台任务，显示后台更新提示
+        ElMessage.info($t('image.updateInBackground'))
+        
+        // 如果有任务ID，可以轮询状态
+        if (updateResult.updateId) {
+          pollUpdateStatus(updateResult.updateId, image.id)
+        }
+      } else if (updateResult.status === 'success') {
+        ElMessage.success($t('image.updateSuccess'))
+      } else if (updateResult.status === 'failed') {
+        ElMessage.error($t('image.updateFailed', { msg: updateResult.message }))
+      } else if (updateResult.status === 'updating') {
+        ElMessage.info($t('image.updateStarted'))
+      }
+      
       await refreshImages()
     } finally {
       const index = updatingImages.value.indexOf(image.id)
@@ -279,13 +273,57 @@ const updateImage = async (image) => {
       }
     }
   } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error($t('image.updateFailed', { msg: error.message }))
+    if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error($t('image.updateFailed', { msg: error.message || error }))
     }
   }
 }
 
+// 轮询更新状态
+const pollUpdateStatus = async (taskId, imageId) => {
+  const pollInterval = setInterval(async () => {
+    try {
+      const response = await getUpdateTask(taskId)
+      const task = response.data.data
+      
+      if (task.status === 'success') {
+        ElMessage.success($t('image.updateSuccess'))
+        clearInterval(pollInterval)
+        await refreshImages()
+      } else if (task.status === 'failed') {
+        ElMessage.error($t('image.updateFailed', { msg: task.message }))
+        clearInterval(pollInterval)
+      }
+      // 继续轮询如果状态还是 'updating'
+    } catch (error) {
+      console.error('轮询更新状态失败:', error)
+      clearInterval(pollInterval)
+    }
+  }, 3000) // 每3秒轮询一次
+  
+  // 最多轮询5分钟
+  setTimeout(() => {
+    clearInterval(pollInterval)
+  }, 5 * 60 * 1000)
+}
+
 const router = useRouter()
+
+// 按钮状态判断函数
+const isContainerCreatable = (image) => {
+  // 只有可用状态或有更新状态的镜像才能创建容器
+  return image.status === 'available' || image.status === 'has-update'
+}
+
+const isImageUpdatable = (image) => {
+  // 只有有更新状态的镜像才能更新
+  return image.status === 'has-update'
+}
+
+const isImageDeletable = (image) => {
+  // 拉取中和更新中的镜像不能删除
+  return image.status !== 'pulling' && image.status !== 'updating'
+}
 
 const createContainerFromImage = (image) => {
   const tag = image?.repoTags && image.repoTags.length > 0 ? image.repoTags[0] : null

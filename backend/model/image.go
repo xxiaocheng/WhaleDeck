@@ -9,14 +9,11 @@ type ImageInfo struct {
 	Created  time.Time         `json:"created"`
 	Size     int64             `json:"size"`
 	Labels   map[string]string `json:"labels"`
-	// 额外状态字段：用于展示拉取中/失败的镜像
-	Status   string `json:"status"`             // available
-	Progress int    `json:"progress,omitempty"` // 0-100
-	PullID   string `json:"pullId,omitempty"`
-	Message  string `json:"message,omitempty"`
-	// 更新状态字段
-	HasUpdate   bool       `json:"hasUpdate"`   // 是否有可用更新
-	LastChecked *time.Time `json:"lastChecked"` // 最后检查时间
+	// 统一状态字段：available | has-update | updating | pulling | failed
+	Status   string `json:"status"`
+	Progress int    `json:"progress,omitempty"` // 0-100，用于 pulling/updating 状态
+	PullID   string `json:"pullId,omitempty"`   // 拉取任务ID，用于 pulling 状态
+	Message  string `json:"message,omitempty"`  // 错误信息，用于 failed 状态
 }
 
 // PullImageRequest 拉取镜像请求结构体
@@ -36,4 +33,17 @@ type ImportImageRequest struct {
 // ExportImageRequest 导出镜像请求结构体
 type ExportImageRequest struct {
 	Names []string `json:"names"`
+}
+
+// UpdateImageRequest 更新镜像请求结构体
+type UpdateImageRequest struct {
+	RestartContainers bool `json:"restartContainers"` // 是否重启使用该镜像的容器
+}
+
+// UpdateImageResponse 更新镜像响应结构体
+type UpdateImageResponse struct {
+	Status         string `json:"status"`         // updating | success | failed | timeout
+	Message        string `json:"message"`        // 状态消息
+	BackgroundTask bool   `json:"backgroundTask"` // 是否在后台执行
+	UpdateID       string `json:"updateId"`       // 后台任务ID
 }

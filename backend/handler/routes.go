@@ -67,13 +67,13 @@ func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
 		{
 			images.GET("", h.ListImages)
 			images.POST("/pull", h.PullImage)
-			images.GET("/pull/:pullId/progress-stream", h.StreamImagePullProgress)
 			images.GET("/pull/:pullId/progress", h.GetImagePullProgress)
 
 			images.POST("/import", h.ImportImage)
 			images.POST("/export", h.ExportImage)
 			images.DELETE("/:id", h.DeleteImage)
 			images.POST("/:id/update", h.UpdateImage)
+			images.GET("/update-tasks/:taskId", h.GetUpdateTask)
 			images.POST("/:id/check-update", h.CheckImageUpdate)
 			images.GET("/:id/update-status", h.GetImageUpdateStatus)
 			images.GET("/updatable-images-count", h.GetUpdatableImagesCount)

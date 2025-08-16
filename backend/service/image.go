@@ -19,7 +19,9 @@ import (
 
 // ImageService 镜像服务
 type ImageService struct {
-	dockerClient *DockerClient
+	dockerClient     *DockerClient
+	containerService *ContainerService // 用于重启容器
+
 	// 异步拉取跟踪
 	pullsMu sync.RWMutex
 	pulls   map[string]*ImagePullTask
@@ -29,6 +31,10 @@ type ImageService struct {
 	updateStatus    map[string]*ImageUpdateStatus // key: imageID
 	stopUpdateCheck chan struct{}
 	isCheckRunning  bool
+
+	// 镜像更新任务跟踪
+	updateTasksMu sync.RWMutex
+	updateTasks   map[string]*ImageUpdateTask // key: taskID
 }
 
 // NewImageService 创建新的镜像服务实例
@@ -37,6 +43,7 @@ func NewImageService(dockerClient *DockerClient) *ImageService {
 		dockerClient:    dockerClient,
 		pulls:           make(map[string]*ImagePullTask),
 		updateStatus:    make(map[string]*ImageUpdateStatus),
+		updateTasks:     make(map[string]*ImageUpdateTask),
 		stopUpdateCheck: make(chan struct{}),
 	}
 
@@ -46,18 +53,22 @@ func NewImageService(dockerClient *DockerClient) *ImageService {
 	return service
 }
 
-// ImagePullTask 表示一个异步镜像拉取任务
+// SetContainerService 设置容器服务（解决循环依赖）
+func (s *ImageService) SetContainerService(containerService *ContainerService) {
+	s.containerService = containerService
+}
+
+// ImagePullTask 表示一个异步镜像拉取任务， 在拉取镜像时使用
 type ImagePullTask struct {
 	ID        string
 	Image     string
-	Status    string // pulling | success | failed | canceled
+	Status    string // pulling | success | failed
 	Message   string
-	Progress  int // 0-100
 	StartedAt time.Time
 	UpdatedAt time.Time
 }
 
-// ImageUpdateStatus 镜像更新状态
+// ImageUpdateStatus 镜像更新状态， 在检查镜像更新时使用
 type ImageUpdateStatus struct {
 	ImageID       string    `json:"imageId"`
 	RepoTag       string    `json:"repoTag"`
@@ -66,13 +77,42 @@ type ImageUpdateStatus struct {
 	LatestDigest  string    `json:"latestDigest"`
 	LastChecked   time.Time `json:"lastChecked"`
 	CheckError    string    `json:"checkError,omitempty"`
+	IsUpdating    bool      `json:"isUpdating,omitempty"` // 是否正在更新中
+}
+
+// ImageUpdateTask 镜像更新任务， 在更新镜像时使用
+type ImageUpdateTask struct {
+	ID                string     `json:"id"`
+	ImageID           string     `json:"imageId"`
+	RepoTag           string     `json:"repoTag"`
+	Status            string     `json:"status"`            // updating | success | failed | timeout
+	Message           string     `json:"message"`           // 状态消息
+	Progress          int        `json:"progress"`          // 进度 0-100
+	RestartContainers bool       `json:"restartContainers"` // 是否重启容器
+	StartedAt         time.Time  `json:"startedAt"`
+	UpdatedAt         time.Time  `json:"updatedAt"`
+	CompletedAt       *time.Time `json:"completedAt,omitempty"`
 }
 
 var (
+	// 拉取任务状态（内部使用）
 	PullingStatus = "pulling"
 	SuccessStatus = "success"
 	FailedStatus  = "failed"
 	// canceledStatus = "canceled" // 取消
+
+	// 镜像更新任务状态（内部使用）
+	UpdatingStatus = "updating"
+	TimeoutStatus  = "timeout"
+)
+
+// 镜像状态常量（用于前端显示）
+const (
+	ImageStatusAvailable = "available"  // 可用
+	ImageStatusHasUpdate = "has-update" // 有更新
+	ImageStatusUpdating  = "updating"   // 更新中
+	ImageStatusPulling   = "pulling"    // 拉取中
+	ImageStatusFailed    = "failed"     // 失败
 )
 
 var TaskIDPrefix = "pull-"
@@ -90,18 +130,19 @@ func (s *ImageService) ListImages(ctx context.Context) ([]model.ImageInfo, error
 	s.pullsMu.RLock()
 	for _, task := range s.pulls {
 		if task.Status == PullingStatus || task.Status == FailedStatus {
+			status := ImageStatusPulling
+			if task.Status == FailedStatus {
+				status = ImageStatusFailed
+			}
 			result = append(result, model.ImageInfo{
-				ID:          TaskIDPrefix + task.ID,
-				RepoTags:    []string{task.Image},
-				Created:     task.StartedAt,
-				Size:        0,
-				Labels:      map[string]string{},
-				Status:      task.Status,
-				Progress:    task.Progress,
-				PullID:      task.ID,
-				Message:     task.Message,
-				HasUpdate:   false,
-				LastChecked: nil,
+				ID:       task.ID,
+				RepoTags: []string{task.Image},
+				Created:  task.StartedAt,
+				Size:     0,
+				Labels:   map[string]string{},
+				Status:   status,
+				PullID:   task.ID,
+				Message:  task.Message,
 			})
 		}
 	}
@@ -109,21 +150,31 @@ func (s *ImageService) ListImages(ctx context.Context) ([]model.ImageInfo, error
 
 	for _, img := range images {
 		imageInfo := model.ImageInfo{
-			ID:          img.ID[7:19], // 移除 "sha256:" 前缀，只保留前12位
-			RepoTags:    img.RepoTags,
-			Created:     time.Unix(img.Created, 0),
-			Size:        img.Size,
-			Labels:      img.Labels,
-			Status:      "available",
-			HasUpdate:   false,
-			LastChecked: nil,
+			ID:       img.ID[7:19], // 移除 "sha256:" 前缀，只保留前12位
+			RepoTags: img.RepoTags,
+			Created:  time.Unix(img.Created, 0),
+			Size:     img.Size,
+			Labels:   img.Labels,
+			Status:   ImageStatusAvailable, // 默认状态
 		}
 
-		// 检查是否有更新状态
+		// 检查是否有更新状态或正在更新
 		s.updateStatusMu.RLock()
 		if updateStatus, exists := s.updateStatus[img.ID]; exists {
-			imageInfo.HasUpdate = updateStatus.HasUpdate
-			imageInfo.LastChecked = &updateStatus.LastChecked
+			if updateStatus.IsUpdating {
+				imageInfo.Status = ImageStatusUpdating
+				// 查找对应的更新任务获取进度
+				s.updateTasksMu.RLock()
+				for _, task := range s.updateTasks {
+					if task.ImageID == img.ID && task.Status == UpdatingStatus {
+						imageInfo.Progress = task.Progress
+						break
+					}
+				}
+				s.updateTasksMu.RUnlock()
+			} else if updateStatus.HasUpdate {
+				imageInfo.Status = ImageStatusHasUpdate
+			}
 		}
 		s.updateStatusMu.RUnlock()
 
@@ -168,32 +219,106 @@ func (s *ImageService) DeleteImage(ctx context.Context, imageID string, force bo
 }
 
 // UpdateImage 更新镜像
-func (s *ImageService) UpdateImage(ctx context.Context, imageID string) (io.ReadCloser, error) {
+func (s *ImageService) UpdateImage(ctx context.Context, imageID string, req model.UpdateImageRequest) (*model.UpdateImageResponse, error) {
 	// 获取镜像信息
 	inspect, err := s.dockerClient.ImageInspect(ctx, imageID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to inspect image: %w", err)
 	}
 
-	// 获取镜像标签
+	// 检查镜像标签
 	if len(inspect.RepoTags) == 0 {
-		return nil, errors.New("image not found")
+		return nil, errors.New("image has no repo tags")
 	}
 
-	// 拉取最新版本
-	options := image.PullOptions{}
-	return s.dockerClient.ImagePull(ctx, inspect.RepoTags[0], options)
+	repoTag := inspect.RepoTags[0]
+	if repoTag == "<none>:<none>" {
+		return nil, errors.New("image has no valid repo tag")
+	}
+
+	// 检查镜像是否正在更新中
+	s.updateStatusMu.RLock()
+	if status, exists := s.updateStatus[imageID]; exists && status.IsUpdating {
+		s.updateStatusMu.RUnlock()
+		return &model.UpdateImageResponse{
+			Status:  UpdatingStatus,
+			Message: "镜像正在更新中",
+		}, nil
+	}
+	s.updateStatusMu.RUnlock()
+
+	// 创建更新任务
+	taskID := utils.NewUUID()
+	task := &ImageUpdateTask{
+		ID:                taskID,
+		ImageID:           imageID,
+		RepoTag:           repoTag,
+		Status:            UpdatingStatus,
+		Message:           "开始更新镜像",
+		Progress:          0,
+		RestartContainers: req.RestartContainers,
+		StartedAt:         time.Now(),
+		UpdatedAt:         time.Now(),
+	}
+
+	// 存储任务
+	s.updateTasksMu.Lock()
+	s.updateTasks[taskID] = task
+	s.updateTasksMu.Unlock()
+
+	// 设置更新状态
+	s.updateStatusMu.Lock()
+	if status, exists := s.updateStatus[imageID]; exists {
+		status.IsUpdating = true
+	} else {
+		s.updateStatus[imageID] = &ImageUpdateStatus{
+			ImageID:    imageID,
+			RepoTag:    repoTag,
+			HasUpdate:  false,
+			IsUpdating: true,
+		}
+	}
+	s.updateStatusMu.Unlock()
+
+	// 在后台执行更新
+	go s.performImageUpdate(ctx, taskID)
+
+	// 检查是否需要立即返回（超时处理）
+	select {
+	case <-time.After(10 * time.Second):
+		return &model.UpdateImageResponse{
+			Status:         TimeoutStatus,
+			Message:        "镜像更新超时，已在后台继续更新",
+			BackgroundTask: true,
+			UpdateID:       taskID,
+		}, nil
+	case <-s.waitForUpdateCompletion(taskID, 10*time.Second):
+		// 在10秒内完成了
+		task := s.getUpdateTask(taskID)
+		if task != nil {
+			return &model.UpdateImageResponse{
+				Status:  task.Status,
+				Message: task.Message,
+			}, nil
+		}
+	}
+
+	return &model.UpdateImageResponse{
+		Status:         UpdatingStatus,
+		Message:        "镜像更新中",
+		BackgroundTask: true,
+		UpdateID:       taskID,
+	}, nil
 }
 
 // StartAsyncPull 异步镜像拉取，返回 pullId
 func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 	// 创建任务
-	pullID := utils.NewUUID()
+	pullID := TaskIDPrefix + utils.NewUUID()
 	task := &ImagePullTask{
 		ID:        pullID,
 		Image:     imageRef,
 		Status:    PullingStatus,
-		Progress:  0,
 		StartedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
@@ -212,55 +337,11 @@ func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 		}
 		defer rc.Close()
 
-		dec := json.ConfigFastest.NewDecoder(rc)
-
-		// 按 layer 聚合进度，避免单层 100% 导致整体误判
-		type layerProgress struct {
-			downloadCurrent int64
-			downloadTotal   int64
-			extractCurrent  int64
-			extractTotal    int64
-			done            bool // Pull complete/Already exists
-		}
-		layers := make(map[string]*layerProgress)
-
-		computeProgress := func() int {
-			var sumCurrent int64
-			var sumTotal int64
-			for _, lp := range layers {
-				// 优先使用字节加权总量
-				layerTotal := lp.downloadTotal + lp.extractTotal
-				layerCurrent := min64(lp.downloadCurrent, lp.downloadTotal) +
-					min64(lp.extractCurrent, lp.extractTotal)
-
-				if layerTotal == 0 {
-					// 没有拿到总量，但被标记为完成，按 1:1 计入
-					if lp.done {
-						sumCurrent += 1
-						sumTotal += 1
-					}
-					continue
-				}
-
-				sumCurrent += layerCurrent
-				sumTotal += layerTotal
-			}
-			if sumTotal == 0 {
-				return 0
-			}
-			p := int(float64(sumCurrent) / float64(sumTotal) * 100)
-			if p > 100 {
-				p = 100
-			}
-			if p < 0 {
-				p = 0
-			}
-			return p
-		}
-
+		// 简单地读取所有拉取输出，检查错误
+		decoder := json.ConfigFastest.NewDecoder(rc)
 		for {
-			var ev map[string]any
-			if err := dec.Decode(&ev); err != nil {
+			var event map[string]interface{}
+			if err := decoder.Decode(&event); err != nil {
 				if err == io.EOF {
 					break
 				}
@@ -268,77 +349,17 @@ func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 				return
 			}
 
-			// 错误透传
-			if msg, ok := ev["error"].(string); ok && msg != "" {
-				s.updateTaskFailed(pullID, msg)
+			// 检查错误
+			if errorMsg, ok := event["error"].(string); ok && errorMsg != "" {
+				s.updateTaskFailed(pullID, errorMsg)
 				return
 			}
-			if ed, ok := ev["errorDetail"].(map[string]any); ok {
-				if m, ok2 := ed["message"].(string); ok2 && m != "" {
-					s.updateTaskFailed(pullID, m)
+			if errorDetail, ok := event["errorDetail"].(map[string]interface{}); ok {
+				if msg, ok := errorDetail["message"].(string); ok && msg != "" {
+					s.updateTaskFailed(pullID, msg)
 					return
 				}
 			}
-
-			status, _ := ev["status"].(string)
-			id, _ := ev["id"].(string)
-			if id != "" {
-				lp, ok := layers[id]
-				if !ok {
-					lp = &layerProgress{}
-					layers[id] = lp
-				}
-
-				// 解析进度
-				if pd, ok := ev["progressDetail"].(map[string]any); ok {
-					current, _ := toInt(pd["current"])
-					total, _ := toInt(pd["total"])
-
-					switch status {
-					case "Downloading":
-						if total > 0 && total > lp.downloadTotal {
-							lp.downloadTotal = total
-						}
-						if current > lp.downloadCurrent {
-							lp.downloadCurrent = current
-						}
-					case "Extracting":
-						if total > 0 && total > lp.extractTotal {
-							lp.extractTotal = total
-						}
-						if current > lp.extractCurrent {
-							lp.extractCurrent = current
-						}
-					}
-				}
-
-				// 状态推进
-				switch status {
-				case "Download complete":
-					if lp.downloadTotal > 0 {
-						lp.downloadCurrent = lp.downloadTotal
-					} else {
-						// 没有总量也视为下载完成
-						lp.downloadCurrent = max64(lp.downloadCurrent, 1)
-						lp.downloadTotal = max64(lp.downloadTotal, lp.downloadCurrent)
-					}
-				case "Pull complete", "Already exists":
-					// 视为该层完全完成
-					if lp.downloadTotal > 0 {
-						lp.downloadCurrent = lp.downloadTotal
-					}
-					if lp.extractTotal > 0 {
-						lp.extractCurrent = lp.extractTotal
-					} else if lp.downloadTotal > 0 {
-						// 部分后端不会上报 extract 总量，按下载总量近似
-						lp.extractTotal = lp.downloadTotal
-						lp.extractCurrent = lp.downloadTotal
-					}
-					lp.done = true
-				}
-			}
-
-			s.updateTaskProgress(pullID, computeProgress(), "")
 		}
 
 		s.updateTaskSuccess(pullID)
@@ -358,20 +379,6 @@ func (s *ImageService) GetPullTask(pullID string) (ImagePullTask, bool) {
 	return *t, true
 }
 
-func (s *ImageService) updateTaskProgress(pullID string, progress int, message string) {
-	s.pullsMu.Lock()
-	if t, ok := s.pulls[pullID]; ok {
-		if progress > t.Progress {
-			t.Progress = progress
-		}
-		if message != "" {
-			t.Message = message
-		}
-		t.UpdatedAt = time.Now()
-	}
-	s.pullsMu.Unlock()
-}
-
 func (s *ImageService) updateTaskFailed(pullID string, msg string) {
 	s.pullsMu.Lock()
 	if t, ok := s.pulls[pullID]; ok {
@@ -386,7 +393,6 @@ func (s *ImageService) updateTaskSuccess(pullID string) {
 	s.pullsMu.Lock()
 	if t, ok := s.pulls[pullID]; ok {
 		t.Status = SuccessStatus
-		t.Progress = 100
 		t.UpdatedAt = time.Now()
 	}
 	s.pullsMu.Unlock()
@@ -722,31 +728,225 @@ func (s *ImageService) GetUpdatableImagesCount() int {
 	return count
 }
 
-func toInt(v any) (int64, bool) {
-	switch val := v.(type) {
-	case int:
-		return int64(val), true
-	case int32:
-		return int64(val), true
-	case int64:
-		return val, true
-	case float64:
-		return int64(val), true
-	default:
-		return 0, false
+// performImageUpdate 执行实际的镜像更新
+func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
+	task := s.getUpdateTask(taskID)
+	if task == nil {
+		return
+	}
+
+	defer func() {
+		// 清理更新状态
+		s.updateStatusMu.Lock()
+		if status, exists := s.updateStatus[task.ImageID]; exists {
+			status.IsUpdating = false
+			if task.Status == SuccessStatus {
+				status.HasUpdate = false // 更新成功后，标记为没有更新
+			}
+		}
+		s.updateStatusMu.Unlock()
+	}()
+
+	// 更新任务状态
+	s.updateTaskStatus(taskID, UpdatingStatus, "正在拉取最新镜像", 10)
+
+	// 拉取最新镜像
+	options := image.PullOptions{}
+	reader, err := s.dockerClient.ImagePull(ctx, task.RepoTag, options)
+	if err != nil {
+		s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("拉取镜像失败: %v", err), 0)
+		return
+	}
+	defer reader.Close()
+
+	// 解析拉取进度
+	decoder := json.ConfigFastest.NewDecoder(reader)
+	for {
+		var event map[string]interface{}
+		if err := decoder.Decode(&event); err != nil {
+			if err == io.EOF {
+				break
+			}
+			continue
+		}
+
+		// 检查错误
+		if errorMsg, ok := event["error"].(string); ok {
+			s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("拉取镜像失败: %s", errorMsg), 0)
+			return
+		}
+
+		// 更新进度（简化版，实际可以更精确地计算）
+		if status, ok := event["status"].(string); ok {
+			if strings.Contains(status, "Downloading") {
+				s.updateImageTaskProgress(taskID, 30)
+			} else if strings.Contains(status, "Extracting") {
+				s.updateImageTaskProgress(taskID, 60)
+			} else if strings.Contains(status, "Pull complete") {
+				s.updateImageTaskProgress(taskID, 80)
+			}
+		}
+	}
+
+	s.updateTaskStatus(taskID, UpdatingStatus, "镜像拉取完成", 90)
+
+	// 如果需要重启容器
+	if task.RestartContainers {
+		err := s.restartContainersUsingImage(ctx, task.ImageID, task.RepoTag)
+		if err != nil {
+			s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("重启容器失败: %v", err), 90)
+			return
+		}
+	}
+
+	// 完成
+	now := time.Now()
+	s.updateTasksMu.Lock()
+	if t, exists := s.updateTasks[taskID]; exists {
+		t.Status = SuccessStatus
+		t.Message = "镜像更新成功"
+		t.Progress = 100
+		t.UpdatedAt = now
+		t.CompletedAt = &now
+	}
+	s.updateTasksMu.Unlock()
+}
+
+// restartContainersUsingImage 重启使用指定镜像的容器
+func (s *ImageService) restartContainersUsingImage(ctx context.Context, imageID, repoTag string) error {
+	if s.containerService == nil {
+		utils.Logger.Warn("容器服务未设置，跳过容器重启")
+		return nil
+	}
+
+	utils.Logger.Infof("开始重启使用镜像 %s (%s) 的容器", repoTag, imageID)
+
+	// 获取所有容器
+	containers, err := s.containerService.ListContainers(ctx)
+	if err != nil {
+		return fmt.Errorf("获取容器列表失败: %w", err)
+	}
+
+	var containersToRestart []string
+
+	// 找到使用该镜像的运行中的容器
+	for _, container := range containers {
+		// 检查容器使用的镜像是否匹配
+		if container.Image == repoTag || strings.Contains(container.Image, imageID[:12]) {
+			// 只重启运行中的容器
+			if container.State == "running" {
+				containersToRestart = append(containersToRestart, container.ID)
+				utils.Logger.Infof("找到需要重启的容器: %s (%s)", container.Name, container.ID)
+			}
+		}
+	}
+
+	if len(containersToRestart) == 0 {
+		utils.Logger.Info("没有找到需要重启的容器")
+		return nil
+	}
+
+	// 重启容器
+	var errors []string
+	for _, containerID := range containersToRestart {
+		if err := s.containerService.RestartContainer(ctx, containerID, 10); err != nil {
+			errorMsg := fmt.Sprintf("重启容器 %s 失败: %v", containerID, err)
+			utils.Logger.Error(errorMsg)
+			errors = append(errors, errorMsg)
+		} else {
+			utils.Logger.Infof("成功重启容器: %s", containerID)
+		}
+	}
+
+	if len(errors) > 0 {
+		return fmt.Errorf("部分容器重启失败: %s", strings.Join(errors, "; "))
+	}
+
+	utils.Logger.Infof("成功重启了 %d 个容器", len(containersToRestart))
+	return nil
+}
+
+// waitForUpdateCompletion 等待更新完成
+func (s *ImageService) waitForUpdateCompletion(taskID string, timeout time.Duration) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+
+		timeoutTimer := time.NewTimer(timeout)
+		defer timeoutTimer.Stop()
+
+		for {
+			select {
+			case <-timeoutTimer.C:
+				return
+			case <-ticker.C:
+				task := s.getUpdateTask(taskID)
+				if task != nil && (task.Status == SuccessStatus || task.Status == FailedStatus) {
+					return
+				}
+			}
+		}
+	}()
+	return done
+}
+
+// getUpdateTask 获取更新任务
+func (s *ImageService) getUpdateTask(taskID string) *ImageUpdateTask {
+	s.updateTasksMu.RLock()
+	defer s.updateTasksMu.RUnlock()
+	task, exists := s.updateTasks[taskID]
+	if !exists {
+		return nil
+	}
+	// 返回副本
+	return &ImageUpdateTask{
+		ID:                task.ID,
+		ImageID:           task.ImageID,
+		RepoTag:           task.RepoTag,
+		Status:            task.Status,
+		Message:           task.Message,
+		Progress:          task.Progress,
+		RestartContainers: task.RestartContainers,
+		StartedAt:         task.StartedAt,
+		UpdatedAt:         task.UpdatedAt,
+		CompletedAt:       task.CompletedAt,
 	}
 }
 
-func min64(a, b int64) int64 {
-	if a < b {
-		return a
+// updateTaskStatus 更新任务状态
+func (s *ImageService) updateTaskStatus(taskID, status, message string, progress int) {
+	s.updateTasksMu.Lock()
+	defer s.updateTasksMu.Unlock()
+	if task, exists := s.updateTasks[taskID]; exists {
+		task.Status = status
+		task.Message = message
+		if progress > 0 {
+			task.Progress = progress
+		}
+		task.UpdatedAt = time.Now()
+		if status == SuccessStatus || status == FailedStatus {
+			now := time.Now()
+			task.CompletedAt = &now
+		}
 	}
-	return b
 }
 
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
+// updateImageTaskProgress 更新镜像更新任务进度
+func (s *ImageService) updateImageTaskProgress(taskID string, progress int) {
+	s.updateTasksMu.Lock()
+	defer s.updateTasksMu.Unlock()
+	if task, exists := s.updateTasks[taskID]; exists {
+		if progress > task.Progress {
+			task.Progress = progress
+		}
+		task.UpdatedAt = time.Now()
 	}
-	return b
+}
+
+// GetUpdateTask 获取更新任务（供外部调用）
+func (s *ImageService) GetUpdateTask(taskID string) (*ImageUpdateTask, bool) {
+	task := s.getUpdateTask(taskID)
+	return task, task != nil
 }

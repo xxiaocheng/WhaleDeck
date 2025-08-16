@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"whale-deck/backend/model"
-	"whale-deck/backend/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -55,49 +54,12 @@ func (h *Handler) GetImagePullProgress(c *gin.Context) {
 		return
 	}
 	Success(c, gin.H{
-		"id":       task.ID,
-		"image":    task.Image,
-		"status":   task.Status,
-		"progress": task.Progress,
-		"message":  task.Message,
-		"updated":  task.UpdatedAt.Format(time.RFC3339Nano),
+		"id":      task.ID,
+		"image":   task.Image,
+		"status":  task.Status,
+		"message": task.Message,
+		"updated": task.UpdatedAt.Format(time.RFC3339Nano),
 	})
-}
-
-// StreamImagePullProgress 通过 WebSocket 推送进度
-func (h *Handler) StreamImagePullProgress(c *gin.Context) {
-	pullID := c.Param("pullId")
-	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-
-	// 简单轮询任务状态并推送，直到完成/失败
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		task, ok := h.ImageService.GetPullTask(pullID)
-		if !ok {
-			_ = conn.WriteJSON(gin.H{"type": "error", "message": "Pull task not found"})
-			return
-		}
-
-		_ = conn.WriteJSON(gin.H{
-			"type":     "progress",
-			"id":       task.ID,
-			"image":    task.Image,
-			"status":   task.Status,
-			"progress": task.Progress,
-			"message":  task.Message,
-		})
-
-		if task.Status != service.PullingStatus {
-			_ = conn.WriteJSON(gin.H{"type": "end"})
-			return
-		}
-	}
 }
 
 // ImportImage 导入镜像
@@ -184,21 +146,37 @@ func (h *Handler) UpdateImage(c *gin.Context) {
 	imageID := c.Param("id")
 	ctx := c.Request.Context()
 
-	reader, err := h.ImageService.UpdateImage(ctx, imageID)
+	// 解析请求体
+	var req model.UpdateImageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		return
+	}
+
+	response, err := h.ImageService.UpdateImage(ctx, imageID, req)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to update image: "+err.Error())
 		return
 	}
-	defer reader.Close()
 
-	// 等待更新完成
-	_, err = io.ReadAll(reader)
-	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to complete image update")
+	Success(c, response)
+}
+
+// GetUpdateTask 获取镜像更新任务状态
+func (h *Handler) GetUpdateTask(c *gin.Context) {
+	taskID := c.Param("taskId")
+	if taskID == "" {
+		Error(c, http.StatusBadRequest, "Task ID is required")
 		return
 	}
 
-	Success(c, gin.H{"message": "Image updated successfully"})
+	task, exists := h.ImageService.GetUpdateTask(taskID)
+	if !exists {
+		Error(c, http.StatusNotFound, "Update task not found")
+		return
+	}
+
+	Success(c, task)
 }
 
 // CheckImageUpdate 检查镜像更新状态

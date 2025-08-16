@@ -35,6 +35,9 @@ func NewHandler(
 	registryService *service.RegistryService,
 	authService *service.AuthService,
 ) *Handler {
+	// 设置服务间的依赖关系
+	imageService.SetContainerService(containerService)
+
 	return &Handler{
 		ImageService:     imageService,
 		ComposeService:   composeService,

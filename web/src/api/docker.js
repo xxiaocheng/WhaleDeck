@@ -99,33 +99,6 @@ export const pullImage = (data) => {
 }
 
 // 单次查询镜像拉取任务进度
-export const getImagePull = (pullId) => {
-  return api.get(`/images/pull/${pullId}/progress`)
-}
-
-// 通过 WebSocket 订阅镜像拉取进度
-export const streamImagePull = (pullId, onMessage, onError, onClose) => {
-  const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  const wsBase = `${protocol}://${window.location.host}`
-  const ws = new WebSocket(`${wsBase}/api/v1/images/pull/${pullId}/progress-stream`)
-
-  ws.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data)
-      if (onMessage) onMessage(msg)
-    } catch (e) {
-      if (onError) onError(e)
-    }
-  }
-  ws.onerror = (err) => {
-    if (onError) onError(err)
-  }
-  ws.onclose = (ev) => {
-    if (onClose) onClose(ev)
-  }
-  return ws
-}
-
 export const importImage = (data) => {
   return api.post('/images/import', data)
 }
@@ -138,8 +111,12 @@ export const deleteImage = (id, force = false) => {
   return api.delete(`/images/${id}?force=${force}`)
 }
 
-export const updateImage = (id) => {
-  return api.post(`/images/${id}/update`)
+export const updateImage = (id, data = {}) => {
+  return api.post(`/images/${id}/update`, data)
+}
+
+export const getUpdateTask = (taskId) => {
+  return api.get(`/images/update-tasks/${taskId}`)
 }
 
 export const getUpdatableImagesCount = () => {
