@@ -10,6 +10,7 @@ import (
 
 	"whale-deck/backend/config"
 	"whale-deck/backend/handler"
+	"whale-deck/backend/router"
 	"whale-deck/backend/service"
 	"whale-deck/backend/storage"
 	"whale-deck/backend/utils"
@@ -94,7 +95,7 @@ func main() {
 	r.StaticFile("/", "./web/dist/index.html")
 
 	// 设置 API 路由
-	h.SetupRoutes(r, cfg.AuthEnabled)
+	router.SetupRoutes(h, r, cfg.AuthEnabled)
 
 	// 创建 HTTP 服务器
 	srv := &http.Server{

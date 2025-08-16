@@ -1,13 +1,14 @@
-package handler
+package router
 
 import (
+	"whale-deck/backend/handler"
 	"whale-deck/backend/middleware"
 
 	"github.com/gin-gonic/gin"
 )
 
 // SetupRoutes 设置所有 API 路由
-func (h *Handler) SetupRoutes(r *gin.Engine, authEnabled bool) {
+func SetupRoutes(h *handler.Handler, r *gin.Engine, authEnabled bool) {
 	// API v1 路由组
 	v1 := r.Group("/api/v1")
 	// 添加请求 ID 中间件
