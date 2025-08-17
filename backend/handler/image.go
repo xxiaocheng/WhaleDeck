@@ -3,9 +3,11 @@ package handler
 import (
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -62,63 +64,85 @@ func (h *Handler) GetImagePullProgress(c *gin.Context) {
 	})
 }
 
-// ImportImage 导入镜像
-func (h *Handler) ImportImage(c *gin.Context) {
-	var req model.ImportImageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		Error(c, http.StatusBadRequest, "Invalid request body")
+// SaveImage 保存镜像
+func (h *Handler) SaveImage(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
 		return
 	}
 
 	ctx := c.Request.Context()
 
-	response, err := h.ImageService.ImportImage(ctx, req)
-	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to import image: "+err.Error())
-		return
-	}
-	defer response.Close()
-
-	// 读取导入结果
-	result, err := io.ReadAll(response)
-	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to read import result")
-		return
-	}
-
-	Success(c, gin.H{
-		"message": "Image imported successfully",
-		"result":  string(result),
-	})
-}
-
-// ExportImage 导出镜像
-func (h *Handler) ExportImage(c *gin.Context) {
-	var req model.ExportImageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		Error(c, http.StatusBadRequest, "Invalid request body")
-		return
+	// 获取镜像信息用于文件名
+	imageInfo, err := h.ImageService.InspectImage(ctx, imageID)
+	var filename string
+	if err != nil || len(imageInfo.RepoTags) == 0 {
+		// 如果获取不到标签，使用 ID
+		filename = imageID + "-image.tar"
+	} else {
+		// 使用第一个标签作为文件名
+		tag := imageInfo.RepoTags[0]
+		// 替换不合法的文件名字符
+		filename = strings.ReplaceAll(strings.ReplaceAll(tag, ":", "-"), "/", "-") + ".tar"
 	}
 
-	ctx := c.Request.Context()
-
-	reader, err := h.ImageService.ExportImage(ctx, req)
+	reader, err := h.ImageService.SaveImage(ctx, imageID)
 	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to export image: "+err.Error())
+		Error(c, http.StatusInternalServerError, "Failed to save image: "+err.Error())
 		return
 	}
 	defer reader.Close()
 
 	// 设置响应头
 	c.Header("Content-Type", "application/tar")
-	c.Header("Content-Disposition", "attachment; filename=images.tar")
+	c.Header("Content-Disposition", "attachment; filename="+filename)
+	c.Header("Content-Transfer-Encoding", "binary")
+
+	// 记录日志
+	utils.Logger.Infof("Saving image %s as %s", imageID, filename)
 
 	// 流式返回文件内容
 	_, err = io.Copy(c.Writer, reader)
 	if err != nil {
-		Error(c, http.StatusInternalServerError, "Failed to stream image export")
+		utils.Logger.Errorf("Failed to stream image save: %v", err)
+		Error(c, http.StatusInternalServerError, "Failed to stream image save")
 		return
 	}
+}
+
+// LoadImage 加载镜像（仅支持文件上传）
+func (h *Handler) LoadImage(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	// 检查文件上传
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		Error(c, http.StatusBadRequest, "File is required for image load")
+		return
+	}
+	defer file.Close()
+
+	// 调用镜像加载服务
+	response, err := h.ImageService.LoadImage(ctx, file)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to load image: "+err.Error())
+		return
+	}
+	defer response.Close()
+
+	// 读取加载结果
+	result, err := io.ReadAll(response)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to read load result")
+		return
+	}
+
+	Success(c, gin.H{
+		"message":  "Image loaded successfully from file",
+		"filename": header.Filename,
+		"result":   string(result),
+	})
 }
 
 // DeleteImage 删除镜像
@@ -219,4 +243,23 @@ func (h *Handler) GetImageUpdateStatus(c *gin.Context) {
 func (h *Handler) GetUpdatableImagesCount(c *gin.Context) {
 	count := h.ImageService.GetUpdatableImagesCount()
 	Success(c, gin.H{"count": count})
+}
+
+// InspectImage 获取镜像详细信息（类似 docker inspect）
+func (h *Handler) InspectImage(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
+		return
+	}
+
+	ctx := c.Request.Context()
+
+	inspectInfo, err := h.ImageService.InspectImage(ctx, imageID)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to inspect image: "+err.Error())
+		return
+	}
+
+	Success(c, inspectInfo)
 }

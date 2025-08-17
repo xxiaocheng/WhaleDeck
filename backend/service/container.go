@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"whale-deck/backend/model"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/go-connections/nat"
 )
 
@@ -28,9 +30,34 @@ func NewContainerService(dockerClient *DockerClient) *ContainerService {
 	}
 }
 
+// 运行状态可用值（Docker daemon 标准值）：
+// "created", "restarting", "running", "removing", "paused", "exited", "dead"
+type ListContainersFilter struct {
+	IDs      []string // 支持部分ID前缀；为空则不按ID过滤
+	Statuses []string // 运行状态；为空则不按状态过滤
+}
+
 // ListContainers 获取容器列表
-func (s *ContainerService) ListContainers(ctx context.Context) ([]model.ContainerInfo, error) {
-	containers, err := s.dockerClient.ContainerList(ctx, container.ListOptions{All: true})
+func (s *ContainerService) ListContainers(ctx context.Context, f *ListContainersFilter) ([]model.ContainerInfo, error) {
+	opts := container.ListOptions{All: true}
+	// 有过滤条件才加 Filters；否则保持“无过滤=全量”
+	if f != nil && (len(f.IDs) > 0 || len(f.Statuses) > 0) {
+		fs := filters.NewArgs()
+		for _, id := range f.IDs {
+			id = strings.TrimSpace(id)
+			if id != "" {
+				fs.Add("id", id) // 支持前缀
+			}
+		}
+		for _, st := range f.Statuses {
+			st = strings.TrimSpace(strings.ToLower(st))
+			if st != "" {
+				fs.Add("status", st)
+			}
+		}
+		opts.Filters = fs
+	}
+	containers, err := s.dockerClient.ContainerList(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -42,24 +69,16 @@ func (s *ContainerService) ListContainers(ctx context.Context) ([]model.Containe
 			name = container.Names[0][1:] // 移除前缀 "/"
 		}
 
-		// 处理端口映射
-		var portMappings []model.PortMapping
-		for _, port := range container.Ports {
-			mapping := model.PortMapping{
-				HostIP:        port.IP,
-				Protocol:      port.Type,
-				ContainerPort: strconv.FormatUint(uint64(port.PrivatePort), 10),
-			}
-			if port.PublicPort > 0 {
-				mapping.HostPort = strconv.FormatUint(uint64(port.PublicPort), 10)
-			}
-			portMappings = append(portMappings, mapping)
+		image := container.Image
+		if strings.HasPrefix(image, "sha256:") {
+			image = image[7:19]
 		}
-
+		// 处理端口映射
+		portMappings := s.handlePortMapping(container.Ports)
 		result = append(result, model.ContainerInfo{
 			ID:      container.ID[:12],
 			Name:    name,
-			Image:   container.Image,
+			Image:   image,
 			Status:  container.Status,
 			State:   container.State,
 			Created: time.Unix(container.Created, 0),
@@ -74,8 +93,46 @@ func (s *ContainerService) ListContainers(ctx context.Context) ([]model.Containe
 }
 
 // GetContainer 获取容器详情
-func (s *ContainerService) GetContainer(ctx context.Context, containerID string) (types.ContainerJSON, error) {
-	return s.dockerClient.ContainerInspect(ctx, containerID)
+func (s *ContainerService) GetContainer(ctx context.Context, containerID string) (model.ContainerDetail, error) {
+	containerInfo, err := s.ListContainers(ctx, &ListContainersFilter{IDs: []string{containerID}})
+	if err != nil {
+		return model.ContainerDetail{}, err
+	}
+	if len(containerInfo) == 0 {
+		return model.ContainerDetail{}, fmt.Errorf("container not found")
+	}
+
+	inspect, err := s.dockerClient.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return model.ContainerDetail{}, err
+	}
+
+	return model.ContainerDetail{
+		ContainerInfo:   containerInfo[0],
+		HostConfig:      *inspect.HostConfig,
+		NetworkSettings: *inspect.NetworkSettings,
+		Config:          *inspect.Config,
+		State:           *inspect.State,
+	}, nil
+}
+
+func (s *ContainerService) handlePortMapping(ports []container.Port) []model.PortMapping {
+	if len(ports) == 0 {
+		return []model.PortMapping{}
+	}
+	var portMappings []model.PortMapping
+	for _, port := range ports {
+		mapping := model.PortMapping{
+			HostIP:        port.IP,
+			Protocol:      port.Type,
+			ContainerPort: strconv.FormatUint(uint64(port.PrivatePort), 10),
+		}
+		if port.PublicPort > 0 {
+			mapping.HostPort = strconv.FormatUint(uint64(port.PublicPort), 10)
+		}
+		portMappings = append(portMappings, mapping)
+	}
+	return portMappings
 }
 
 // CreateContainer 创建容器

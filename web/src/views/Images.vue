@@ -6,6 +6,10 @@
         <el-icon><Download /></el-icon>
         {{ $t('image.pull') }}
       </el-button>
+      <el-button type="success" @click="showImportDialog = true">
+        <el-icon><Upload /></el-icon>
+        {{ $t('image.load') }}
+      </el-button>
       <el-button @click="refreshImages" :loading="loading">
         <el-icon><Refresh /></el-icon>
         {{ $t('common.refresh') }}
@@ -75,11 +79,14 @@
           </template>
         </el-table-column>
         
-        <el-table-column :label="$t('common.actions')" width="280" fixed="right">
+        <el-table-column :label="$t('common.actions')" width="360" fixed="right">
           <template #default="scope">
             <el-button-group>
               <el-button type="primary" size="small" @click="createContainerFromImage(scope.row)" :disabled="!isContainerCreatable(scope.row)">
                 {{ $t('container.create') }}
+              </el-button>
+              <el-button type="info" size="small" @click="saveImage(scope.row)" :disabled="!isImageExportable(scope.row)">
+                {{ $t('image.save') }}
               </el-button>
               <el-button type="success" size="small" @click="updateImage(scope.row)" :loading="updatingImages.includes(scope.row.id)" :disabled="!isImageUpdatable(scope.row)">
                 {{ $t('image.update') }}
@@ -117,6 +124,39 @@
       </template>
     </el-dialog>
 
+    <!-- 加载镜像对话框 -->
+    <el-dialog v-model="showImportDialog" :title="$t('image.load')" width="600px">
+      <el-form label-width="120px">
+        <el-form-item :label="$t('image.file')">
+          <el-upload
+            ref="uploadRef"
+            :auto-upload="false"
+            :show-file-list="true"
+            :limit="1"
+            accept=".tar,.tar.gz"
+            @change="handleFileChange"
+          >
+            <el-button type="primary">
+              <el-icon><Upload /></el-icon>
+              {{ $t('image.selectFile') }}
+            </el-button>
+            <template #tip>
+              <div class="el-upload__tip">
+                {{ $t('image.loadFileHint') }}
+              </div>
+            </template>
+          </el-upload>
+        </el-form-item>
+      </el-form>
+      
+      <template #footer>
+        <el-button @click="showImportDialog = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="loadImage" :loading="importing">
+          {{ $t('image.load') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
 
   </div>
 </template>
@@ -126,16 +166,21 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatTime as fmtTime } from '../utils/format.js'
 import { useDockerStore } from '../stores/docker.js'
-import { pullImage as apiPullImage, deleteImage as apiDeleteImage, updateImage as apiUpdateImage, getUpdateTask } from '../api/docker.js'
+import { pullImage as apiPullImage, deleteImage as apiDeleteImage, updateImage as apiUpdateImage, getUpdateTask, loadImage as apiLoadImage, saveImage as apiSaveImage } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Refresh, Upload } from '@element-plus/icons-vue'
 import { t as $t } from '../utils/i18n'
 
 const dockerStore = useDockerStore()
 
 const loading = ref(false)
 const pulling = ref(false)
+const importing = ref(false)
 const showPullDialog = ref(false)
+const showImportDialog = ref(false)
 const updatingImages = ref([])
+const uploadRef = ref(null)
+const selectedFile = ref(null)
 
 const pullForm = ref({
   image: '',
@@ -325,6 +370,11 @@ const isImageDeletable = (image) => {
   return image.status !== 'pulling' && image.status !== 'updating'
 }
 
+const isImageExportable = (image) => {
+  // 只有可用状态或有更新状态的镜像才能导出
+  return image.status === 'available' || image.status === 'has-update'
+}
+
 const createContainerFromImage = (image) => {
   const tag = image?.repoTags && image.repoTags.length > 0 ? image.repoTags[0] : null
   if (!tag) {
@@ -333,6 +383,80 @@ const createContainerFromImage = (image) => {
   }
   router.push({ name: 'Containers', query: { fromImage: tag } })
 }
+
+// 保存镜像
+const saveImage = async (image) => {
+  try {
+    ElMessage.info($t('image.saveStarted'))
+    
+    const response = await apiSaveImage(image.id)
+    
+    // 创建下载链接
+    const blob = new Blob([response.data], { type: 'application/tar' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    
+    // 生成文件名
+    let filename = 'image.tar'
+    if (image.repoTags && image.repoTags.length > 0) {
+      const tag = image.repoTags[0]
+      filename = tag.replace(/[:/]/g, '-') + '.tar'
+    } else {
+      filename = image.id + '-image.tar'
+    }
+    
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+    
+    ElMessage.success($t('image.saveSuccess'))
+  } catch (error) {
+    ElMessage.error($t('image.saveFailed', { msg: error.message }))
+  }
+}
+
+
+// 处理文件选择
+const handleFileChange = (file) => {
+  selectedFile.value = file.raw
+}
+
+// 加载镜像
+const loadImage = async () => {
+  try {
+    importing.value = true
+    
+    // 仅支持文件上传模式
+    if (!selectedFile.value) {
+      ElMessage.error($t('image.selectFileFirst'))
+      return
+    }
+    
+    const formData = new FormData()
+    formData.append('file', selectedFile.value)
+    
+    const response = await apiLoadImage(formData)
+    if (response.data.code !== 200) {
+      throw new Error(response.data.message || 'load failed')
+    }
+    
+    ElMessage.success($t('image.loadSuccess'))
+    
+    // 关闭对话框并刷新列表
+    showImportDialog.value = false
+    await refreshImages()
+    
+  } catch (error) {
+    ElMessage.error($t('image.loadFailed', { msg: error.message }))
+  } finally {
+    importing.value = false
+  }
+}
+
+
 
 onMounted(async () => {
   await refreshImages()

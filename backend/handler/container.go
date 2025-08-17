@@ -10,6 +10,7 @@ import (
 	json "github.com/bytedance/sonic"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/service"
 	"whale-deck/backend/utils"
 
 	"github.com/docker/docker/api/types/container"
@@ -21,7 +22,7 @@ import (
 func (h *Handler) ListContainers(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	containers, err := h.ContainerService.ListContainers(ctx)
+	containers, err := h.ContainerService.ListContainers(ctx, &service.ListContainersFilter{})
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to list containers")
 		return

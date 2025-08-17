@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
 )
 
@@ -32,6 +33,9 @@ type Config struct {
 
 // LoadConfig 加载配置
 func LoadConfig() *Config {
+	// 尝试加载 .env 文件（如果存在）
+	_ = godotenv.Load()
+
 	return &Config{
 		Port:        getEnv("PORT", "8080"),
 		Environment: getEnv("GIN_MODE", "debug"),

@@ -184,23 +184,75 @@ func (s *ImageService) ListImages(ctx context.Context) ([]model.ImageInfo, error
 	return result, nil
 }
 
-// ImportImage 导入镜像
-func (s *ImageService) ImportImage(ctx context.Context, req model.ImportImageRequest) (io.ReadCloser, error) {
-	options := image.ImportOptions{
-		Tag:      req.Tag,
-		Platform: req.Platform,
-		Changes:  req.Changes,
+// SaveImage 保存镜像(导出镜像)
+func (s *ImageService) SaveImage(ctx context.Context, imageID string) (io.ReadCloser, error) {
+	inspect, err := s.InspectImage(ctx, imageID)
+	tags := inspect.RepoTags
+	if err != nil || len(tags) == 0 {
+		return s.dockerClient.ImageSave(ctx, []string{imageID})
+	} else {
+		// 尽量先使用tag 来保存，这样load 会直接带有仓库:tag
+		utils.LogWithRequestID(ctx).Infof("save image %s with tags %v", imageID, tags)
+		return s.dockerClient.ImageSave(ctx, tags)
 	}
 
-	return s.dockerClient.ImageImport(ctx, image.ImportSource{
-		Source:     io.NopCloser(nil),
-		SourceName: req.Source,
-	}, "", options)
 }
 
-// ExportImage 导出镜像
-func (s *ImageService) ExportImage(ctx context.Context, req model.ExportImageRequest) (io.ReadCloser, error) {
-	return s.dockerClient.ImageSave(ctx, req.Names)
+// LoadImage 加载镜像(从文件)
+func (s *ImageService) LoadImage(ctx context.Context, source io.Reader) (io.ReadCloser, error) {
+	// 使用 ImageLoad API，这样可以保留原始的标签和层信息
+	loadResponse, err := s.dockerClient.ImageLoad(ctx, source)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load image: %w", err)
+	}
+	return loadResponse.Body, nil
+}
+
+// InspectImage 获取镜像详细信息(类似 docker inspect)
+func (s *ImageService) InspectImage(ctx context.Context, imageID string) (*model.ImageInspectInfo, error) {
+	// 获取镜像详细信息
+	inspect, err := s.dockerClient.ImageInspect(ctx, imageID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect image: %w", err)
+	}
+
+	// 转换为我们自定义的格式
+	result := &model.ImageInspectInfo{
+		ID:            inspect.ID,
+		RepoTags:      inspect.RepoTags,
+		RepoDigests:   inspect.RepoDigests,
+		Parent:        inspect.Parent,
+		Comment:       inspect.Comment,
+		Created:       inspect.Created,
+		DockerVersion: inspect.DockerVersion,
+		Author:        inspect.Author,
+		Architecture:  inspect.Architecture,
+		OS:            inspect.Os,
+		Size:          inspect.Size,
+		GraphDriver:   inspect.GraphDriver,
+		RootFS:        inspect.RootFS,
+		Metadata:      inspect.Metadata,
+	}
+
+	// 处理 Config
+	if inspect.Config != nil {
+		result.Config = &model.ImageConfig{
+			User:         inspect.Config.User,
+			ExposedPorts: inspect.Config.ExposedPorts,
+			Env:          inspect.Config.Env,
+			Cmd:          inspect.Config.Cmd,
+			Healthcheck:  inspect.Config.Healthcheck,
+			Volumes:      inspect.Config.Volumes,
+			WorkingDir:   inspect.Config.WorkingDir,
+			Entrypoint:   inspect.Config.Entrypoint,
+			OnBuild:      inspect.Config.OnBuild,
+			Labels:       inspect.Config.Labels,
+			StopSignal:   inspect.Config.StopSignal,
+			Shell:        inspect.Config.Shell,
+		}
+	}
+
+	return result, nil
 }
 
 // DeleteImage 删除镜像
@@ -822,7 +874,7 @@ func (s *ImageService) restartContainersUsingImage(ctx context.Context, imageID,
 	utils.Logger.Infof("开始重启使用镜像 %s (%s) 的容器", repoTag, imageID)
 
 	// 获取所有容器
-	containers, err := s.containerService.ListContainers(ctx)
+	containers, err := s.containerService.ListContainers(ctx, &ListContainersFilter{Statuses: []string{"running"}})
 	if err != nil {
 		return fmt.Errorf("获取容器列表失败: %w", err)
 	}

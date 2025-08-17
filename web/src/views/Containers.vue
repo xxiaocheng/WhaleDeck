@@ -164,6 +164,11 @@
           <el-input v-model="createForm.command" :placeholder="$t('container.shellPlaceholder')" clearable />
         </el-form-item>
 
+        <!-- 工作目录
+        <el-form-item label="工作目录">
+          <el-input v-model="createForm.workingDir" placeholder="/app" clearable />
+        </el-form-item> -->
+
         <el-form-item :label="$t('form.restartPolicy')">
           <el-select v-model="createForm.restartPolicy">
             <el-option :label="$t('container.restartAlways')" value="always" />
@@ -192,40 +197,149 @@
       @close="cleanupOnClose">
       <el-tabs v-model="activeDetailsTab">
         <el-tab-pane :label="$t('common.info')" name="info">
-          <div v-if="selectedContainer" class="container-details">
-            <el-descriptions :column="2" border>
-              <el-descriptions-item :label="$t('container.id')">
-                {{ selectedContainer.id }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('container.name')">
-                {{ selectedContainer.name }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('image.name')">
-                {{ selectedContainer.image }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('common.status')">
-                <el-tag :type="selectedContainer.state === 'running' ? 'success' : 'info'">
-                  {{ selectedContainer.state }}
-                </el-tag>
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('common.createdAt')" :span="2">
-                {{ formatTime(selectedContainer.created) }}
-              </el-descriptions-item>
-              <!--  端口映射-->
-              <el-descriptions-item :label="$t('common.ports')" :span="2">
-                <el-tag v-for="port in selectedContainer.ports" :key="port.containerPort" size="small" class="port-tag">
-                  {{ port.hostIp }}:{{ port.hostPort }}:{{ port.containerPort }}/{{ port.protocol }}
-                </el-tag>
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('common.command')" :span="2">
-                {{ selectedContainer.command }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('common.volumes')" :span="2">
-                <el-tag v-for="volume in selectedContainer.mounts" :key="volume.source" size="small" class="volume-tag">
-                  {{ volume.Source }}:{{ volume.Destination }}:{{ volume.RW ? 'rw' : 'ro' }}
-                </el-tag>
-              </el-descriptions-item>
-            </el-descriptions>
+          <div v-if="containerDetails" class="container-details">
+            <el-row :gutter="20">
+              <el-col :span="24">
+                <el-card :header="$t('common.info')" class="detail-card">
+                  <el-descriptions :column="2" border>
+                    <el-descriptions-item :label="$t('container.id')">
+                      <el-text type="primary" class="container-id">{{ containerDetails.id?.substring(0, 12) }}</el-text>
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('container.name')">
+                      {{ containerDetails.name?.replace(/^\//, '') }}
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('image.name')">
+                      {{ containerDetails.config?.Image }}
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('common.status')">
+                      <el-tag >
+                        {{ containerDetails.status }}
+                      </el-tag>
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('common.createdAt')" :span="2">
+                      {{ formatTime(containerDetails.created) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('container.restartPolicy')" :span="2">
+                      {{ containerDetails.hostConfig?.RestartPolicy?.Name || 'no' }}
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('container.startedAt')" :span="2" v-if="containerDetails.state?.StartedAt">
+                      {{ formatTime(containerDetails.state.StartedAt) }}
+                    </el-descriptions-item>
+                  </el-descriptions>
+                </el-card>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="20" style="margin-top: 20px;">
+              <el-col :span="12">
+                <el-card :header="$t('container.networkInfo')" class="detail-card">
+                  <el-descriptions :column="1" border>
+                    <el-descriptions-item :label="$t('container.networkMode')">
+                      {{ containerDetails.hostConfig?.NetworkMode }}
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('container.ipAddress')" v-if="containerDetails.networkSettings?.IPAddress">
+                      {{ containerDetails.networkSettings.IPAddress }}/{{ containerDetails.networkSettings.IPPrefixLen }}
+                    </el-descriptions-item>
+                  </el-descriptions>
+                </el-card>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="20" style="margin-top: 20px;">
+              <el-col :span="24">
+                <el-card :header="$t('container.command')" class="detail-card">
+                  <el-descriptions :column="1" border>
+                    <el-descriptions-item :label="$t('container.entrypoint')" v-if="containerDetails.config?.Entrypoint?.length">
+                      <el-tag v-for="(entry, index) in containerDetails.config.Entrypoint" :key="index" size="small" style="margin-right: 4px;">
+                        {{ entry }}
+                      </el-tag>
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('common.command')" v-if="containerDetails.config?.Cmd?.length">
+                      <el-tag v-for="(cmd, index) in containerDetails.config.Cmd" :key="index" size="small" style="margin-right: 4px;">
+                        {{ cmd }}
+                      </el-tag>
+                    </el-descriptions-item>
+                    <el-descriptions-item :label="$t('container.workingDir')" v-if="containerDetails.config?.WorkingDir">
+                      {{ containerDetails.config.WorkingDir }}
+                    </el-descriptions-item>
+                  </el-descriptions>
+                </el-card>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="20" style="margin-top: 20px;">
+              <el-col :span="24">
+                <el-card :header="$t('common.ports')" class="detail-card">
+                  <div v-if="containerDetails.ports.length > 0" class="ports-list">
+                    <div 
+                      v-for="(p, idx) in containerDetails.ports" 
+                      :key="idx"
+                      class="port-item"
+                    >
+                      <el-tag size="small" type="primary">
+                        {{ (p.hostIp || '0.0.0.0') + ':' + p.hostPort }}/{{ p.protocol }} → {{ p.containerPort }}
+                      </el-tag>
+                    </div>
+                  </div>
+                  <div v-else class="no-data">
+                    {{ $t('container.noPorts') }}
+                  </div>
+                </el-card>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="20" style="margin-top: 20px;">
+              <el-col :span="24">
+                <el-card :header="$t('form.envVars')" class="detail-card">
+                  <div v-if="containerDetails.config?.Env?.length" class="env-list">
+                    <div 
+                      v-for="(env, index) in containerDetails.config.Env" 
+                      :key="index" 
+                      class="env-item"
+                    >
+                      <el-tooltip :content="env" placement="top" effect="dark">
+                        <el-tag size="small" type="info" class="env-tag">
+                          <span class="env-key">{{ env.split('=')[0] }}</span>
+                          <span class="env-separator">=</span>
+                          <span class="env-value">{{ env.split('=').slice(1).join('=') }}</span>
+                        </el-tag>
+                      </el-tooltip>
+                    </div>
+                  </div>
+                  <div v-else class="no-data">
+                    {{ $t('container.noEnvVars') }}
+                  </div>
+                </el-card>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="20" style="margin-top: 20px;">
+              <el-col :span="24">
+                <el-card :header="$t('common.volumes')" class="detail-card">
+                  <div v-if="containerDetails.mounts?.length" class="volumes-list">
+                    <div 
+                      v-for="(mount, index) in containerDetails.mounts" 
+                      :key="index" 
+                      class="volume-item"
+                    >
+                      <el-tag size="small" type="warning" class="volume-tag">
+                        <span class="volume-source">{{ mount.Source }}</span>
+                        <span class="volume-separator">:</span>
+                        <span class="volume-destination">{{ mount.Destination }}</span>
+                        <span class="volume-mode">:{{ mount.RW ? 'rw' : 'ro' }}</span>
+                      </el-tag>
+                    </div>
+                  </div>
+                  <div v-else class="no-data">
+                    {{ $t('container.noVolumes') }}
+                  </div>
+                </el-card>
+              </el-col>
+            </el-row>
+          </div>
+          <div v-else-if="selectedContainer" class="loading-container">
+            <el-skeleton :rows="4" animated />
+            <div class="loading-text">{{ $t('container.loadingDetails') }}</div>
           </div>
         </el-tab-pane>
 
@@ -269,7 +383,7 @@
         </el-tab-pane>
 
         <el-tab-pane :label="$t('container.stats')" name="stats">
-          <div class="stats-container">
+          <div class="stats-container" v-show="activeDetailsTab === 'stats'">
             <el-row :gutter="20">
               <el-col :span="12">
                 <el-card>
@@ -277,7 +391,7 @@
                     <div class="stat-label">{{ $t('dashboard.cpuUsage') }}</div>
                     <div class="stat-value">{{ containerStats.cpu?.toFixed(2) || 0 }}%</div>
                   </div>
-                  <v-chart class="stat-chart" :option="cpuChartOption" autoresize />
+                  <v-chart v-if="activeDetailsTab === 'stats'" class="stat-chart" :option="cpuChartOption" autoresize />
                 </el-card>
               </el-col>
               <el-col :span="12">
@@ -286,7 +400,7 @@
                     <div class="stat-label">{{ $t('dashboard.memoryUsage') }}</div>
                     <div class="stat-value">{{ formatBytes(containerStats.memory) }}</div>
                   </div>
-                  <v-chart class="stat-chart" :option="memChartOption" autoresize />
+                  <v-chart v-if="activeDetailsTab === 'stats'" class="stat-chart" :option="memChartOption" autoresize />
                 </el-card>
               </el-col>
             </el-row>
@@ -350,10 +464,12 @@ import {
   restartContainer as apiRestartContainer,
   deleteContainer as apiDeleteContainer,
   createContainer as apiCreateContainer,
+  getContainer,
   getContainerLogs,
   streamContainerLogs,
   getContainerStats,
-  getImages
+  getImages,
+  getImageInspect
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { t as $t } from '@/utils/i18n'
@@ -369,6 +485,7 @@ const showDetailsDialog = ref(false)
 const activeDetailsTab = ref('info')
 const selectedContainers = ref([])
 const selectedContainer = ref(null)
+const containerDetails = ref(null)
 const containerLogs = ref('')
 const containerStats = ref({})
 // 监控数据序列（初始一条）
@@ -410,11 +527,12 @@ const createForm = ref({
   name: '',
   image: '',
   ports: [{ host: '', container: '' }],
-  environment: [],
+  environment: [{ key: '', value: '' }],
   restartPolicy: 'always',
   runNow: false,
   volumes: [],
-  command: ''
+  command: '',
+  workingDir: ''
 })
 
 const createFormRef = ref()
@@ -477,12 +595,13 @@ const loadAvailableImages = async () => {
     const images = response.data.data || []
 
     availableImages.value = images.map(image => {
-      // 使用 repoTags[0] 作为值和显示文本
+      // 使用 repoTags[0] 作为显示文本，同时保存ID和标签
       const tag = image.repoTags && image.repoTags.length > 0 ? image.repoTags[0] : 'unknown:latest'
       return {
         id: image.id,
         label: tag,
-        value: tag
+        value: tag,  // 保持使用标签作为值，这样创建容器时更直观
+        imageId: image.id  // 添加镜像ID字段，用于inspect API
       }
     })
   } catch (error) {
@@ -598,11 +717,12 @@ const resetCreateForm = () => {
     name: '',
     image: '',
     ports: [{ host: '', container: '' }],
-    environment: [],
+    environment: [{ key: '', value: '' }],
     restartPolicy: 'no',
     volumes: [],
     runNow: false,
-    command: ''
+    command: '',
+    workingDir: ''
   }
   createFormRef.value?.resetFields()
 }
@@ -634,7 +754,8 @@ const createContainer = async () => {
       restartPolicy: createForm.value.restartPolicy,
       runNow: createForm.value.runNow,
       volumes: (createForm.value.volumes || []).map(v => v.trim()).filter(Boolean),
-      command: createForm.value.command.trim()
+      command: createForm.value.command.trim(),
+      workingDir: createForm.value.workingDir.trim()
     }
 
     await apiCreateContainer(containerData)
@@ -655,6 +776,16 @@ const showContainerDetails = async (container) => {
   selectedContainer.value = container
   showDetailsDialog.value = true
   activeDetailsTab.value = 'info'
+
+  try {
+    // 获取容器详细信息
+    const detailsRes = await getContainer(container.id)
+    const details = detailsRes?.data?.data
+    containerDetails.value = details
+  } catch (error) {
+    console.error('Failed to load container details:', error)
+    ElMessage.error($t('common.operationFailed'))
+  }
 
   // 加载日志
   await refreshLogs()
@@ -932,7 +1063,70 @@ function handleTerminalResize() {
   // 尺寸变更可通知后端（可选）
 }
 
-// 清理函数 - 在对话框关闭时调用
+
+
+// 根据镜像默认配置预填表单
+const prefillFromImageDefaults = async (imageId) => {
+  try {
+    const imageInspectRes = await getImageInspect(imageId)
+    const imageConfig = imageInspectRes.data.data.Config
+
+    if (imageConfig) {
+      // 预填环境变量（不覆盖用户已经填写的）
+      if (imageConfig.Env && imageConfig.Env.length > 0) {
+        const newEnvVars = []
+        imageConfig.Env.forEach(envStr => {
+          const [key, value] = envStr.split('=')
+          if (key && value) {
+            // 检查是否已经存在这个环境变量
+            const exists = createForm.value.environment.some(env => env.key === key)
+            if (!exists) {
+              newEnvVars.push({ key, value })
+            }
+          }
+        })
+        // 如果当前环境变量为空，则全部添加；否则只添加新的
+        if (createForm.value.environment.length === 1 && !createForm.value.environment[0].key) {
+          createForm.value.environment = newEnvVars.length > 0 ? newEnvVars : [{ key: '', value: '' }]
+        } else {
+          createForm.value.environment.push(...newEnvVars)
+        }
+      }
+
+      // 预填端口映射（基于ExposedPorts）
+      if (imageConfig.ExposedPorts && Object.keys(imageConfig.ExposedPorts).length > 0) {
+        const newPorts = []
+        Object.keys(imageConfig.ExposedPorts).forEach(portStr => {
+          const containerPort = portStr.split('/')[0] // 去掉协议部分，如 "80/tcp" -> "80"
+          if (containerPort) {
+            // 检查是否已经存在这个容器端口
+            const exists = createForm.value.ports.some(port => port.container === containerPort)
+            if (!exists) {
+              newPorts.push({ host: containerPort, container: containerPort })
+            }
+          }
+        })
+        // 如果当前端口为空，则全部添加；否则只添加新的
+        if (createForm.value.ports.length === 1 && !createForm.value.ports[0].host && !createForm.value.ports[0].container) {
+          createForm.value.ports = newPorts.length > 0 ? newPorts : [{ host: '', container: '' }]
+        } else {
+          createForm.value.ports.push(...newPorts)
+        }
+      }
+
+      // 预填工作目录
+      if (imageConfig.WorkingDir && !createForm.value.workingDir) {
+        createForm.value.workingDir = imageConfig.WorkingDir
+      }
+
+      ElMessage.success('已根据镜像默认配置预填表单')
+    }
+  } catch (error) {
+    console.error('Failed to inspect image:', error)
+    // 不显示错误消息，避免干扰用户体验
+  }
+}
+
 const cleanupOnClose = () => {
   // 停止日志跟踪
   stopFollowingLogs()
@@ -953,6 +1147,7 @@ const cleanupOnClose = () => {
   // 清空数据
   containerLogs.value = ''
   containerStats.value = {}
+  containerDetails.value = null
   timeSeries.value = []
   cpuSeries.value = []
   memSeries.value = []
@@ -964,11 +1159,24 @@ onMounted(async () => {
   await refreshContainers()
 })
 
-// 当详情框打开且切换到“资源监控”标签时开始轮询；其它情况停止
+// 监听镜像选择变化，自动获取镜像默认配置
+watch(() => createForm.value.image, async (newImageTag, oldImageTag) => {
+  if (newImageTag && newImageTag !== oldImageTag && showCreateDialog.value) {
+    // 根据镜像标签找到对应的镜像ID
+    const selectedImage = availableImages.value.find(img => img.value === newImageTag)
+    if (selectedImage && selectedImage.imageId) {
+      await prefillFromImageDefaults(selectedImage.imageId)
+    }
+  }
+})
+
+// 当详情框打开且切换到"资源监控"标签时开始轮询；其它情况停止
 watch([showDetailsDialog, activeDetailsTab, selectedContainer], ([visible, tab, container]) => {
   if (visible && tab === 'stats' && container) {
     refreshStats()
     startStatsPolling()
+    // 延迟强制触发 window resize，修复 ECharts 初次宽高为 0 的问题
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 50)
   } else {
     stopStatsPolling()
   }
@@ -1175,5 +1383,138 @@ watch(
   /* Element Plus 默认主题色 */
   font-family: monospace;
   /* 等宽字体，路径对齐好看 */
+}
+
+/* 容器详情样式 */
+.detail-card {
+  margin-bottom: 16px;
+}
+
+.detail-card .el-card__header {
+  padding: 12px 20px;
+  background-color: #fafafa;
+  border-bottom: 1px solid #ebeef5;
+  font-weight: 600;
+}
+
+.container-details .el-row {
+  margin-bottom: 0;
+}
+
+.container-id {
+  font-family: monospace;
+  font-size: 13px;
+}
+
+/* 端口映射样式 */
+.ports-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.port-item {
+  margin-bottom: 8px;
+}
+
+.port-item .el-tag {
+  font-family: monospace;
+  font-size: 13px;
+}
+
+/* 环境变量样式 */
+.env-list {
+  display: grid;
+  /* grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); */
+  gap: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.env-item {
+  margin-bottom: 0;
+}
+
+.env-tag {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  font-family: monospace;
+  font-size: 12px;
+  min-height: 24px;
+  padding: 4px 8px;
+}
+
+.env-key {
+  font-weight: 600;
+  color: #409eff;
+}
+
+.env-separator {
+  margin: 0 4px;
+  color: #909399;
+}
+
+.env-value {
+  color: #606266;
+  word-break: break-all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 数据卷样式 */
+.volumes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.volume-item {
+  margin-bottom: 0;
+}
+
+.volume-tag {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  font-family: monospace;
+  font-size: 12px;
+  min-height: 24px;
+  padding: 4px 8px;
+}
+
+.volume-source {
+  color: #e6a23c;
+  font-weight: 600;
+}
+
+.volume-separator {
+  margin: 0 4px;
+  color: #909399;
+}
+
+.volume-destination {
+  color: #67c23a;
+  font-weight: 600;
+}
+
+.volume-mode {
+  margin-left: 4px;
+  color: #909399;
+}
+
+.no-data {
+  color: #909399;
+  font-style: italic;
+  text-align: center;
+  padding: 20px;
+}
+
+.loading-container {
+  text-align: center;
+  padding: 60px 0;
 }
 </style>

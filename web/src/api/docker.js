@@ -94,17 +94,24 @@ export const getImages = () => {
   return api.get('/images')
 }
 
+export const getImageInspect = (id) => {
+  return api.get(`/images/${id}/inspect`)
+}
+
 export const pullImage = (data) => {
   return api.post('/images/pull', data)
 }
 
-// 单次查询镜像拉取任务进度
-export const importImage = (data) => {
-  return api.post('/images/import', data)
+// 加载镜像（仅支持文件上传）
+export const loadImage = (data) => {
+  return api.post('/images/load', data)
 }
 
-export const exportImage = (data) => {
-  return api.post('/images/export', data)
+// 保存镜像（下载文件）
+export const saveImage = (imageId) => {
+  return api.get(`/images/${imageId}/save`, {
+    responseType: 'blob'
+  })
 }
 
 export const deleteImage = (id, force = false) => {

@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 // 创建 axios 实例
 const api = axios.create({
   baseURL: '/api/v1',
-  timeout: 30000
+  timeout: 300000
 })
 
 // 请求拦截器

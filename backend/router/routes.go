@@ -70,8 +70,10 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine, authEnabled bool) {
 			images.POST("/pull", h.PullImage)
 			images.GET("/pull/:pullId/progress", h.GetImagePullProgress)
 
-			images.POST("/import", h.ImportImage)
-			images.POST("/export", h.ExportImage)
+			images.POST("/load", h.LoadImage)
+			images.GET("/:id/save", h.SaveImage)
+			images.GET("/:id/inspect", h.InspectImage)
+
 			images.DELETE("/:id", h.DeleteImage)
 			images.POST("/:id/update", h.UpdateImage)
 			images.GET("/update-tasks/:taskId", h.GetUpdateTask)

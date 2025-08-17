@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
 )
 
 // PortMapping 端口映射结构体
@@ -16,16 +16,25 @@ type PortMapping struct {
 
 // ContainerInfo 容器信息结构体
 type ContainerInfo struct {
-	ID      string             `json:"id"`
-	Name    string             `json:"name"`
-	Image   string             `json:"image"`
-	Status  string             `json:"status"`
-	State   string             `json:"state"`
-	Created time.Time          `json:"created"`
-	Ports   []PortMapping      `json:"ports"`
-	Labels  map[string]string  `json:"labels"`
-	Mounts  []types.MountPoint `json:"mounts"`
-	Command string             `json:"command"`
+	ID      string                 `json:"id"`
+	Name    string                 `json:"name"`
+	Image   string                 `json:"image"`
+	Status  string                 `json:"status"`
+	State   string                 `json:"state"`
+	Created time.Time              `json:"created"`
+	Ports   []PortMapping          `json:"ports"`
+	Labels  map[string]string      `json:"labels"`
+	Mounts  []container.MountPoint `json:"mounts"`
+	Command string                 `json:"command"`
+}
+
+type ContainerDetail struct {
+	ContainerInfo
+	State      container.State      `json:"state"`
+	HostConfig container.HostConfig `json:"hostConfig"`
+	// 网络信息
+	NetworkSettings container.NetworkSettings `json:"networkSettings"`
+	Config          container.Config          `json:"config"`
 }
 
 // CreateContainerRequest 创建容器请求结构体
