@@ -250,10 +250,10 @@ const refreshSystemInfo = async () => {
     if (response.data.code === 200) {
       systemInfo.value = response.data.data || {}
     } else {
-      throw new Error(response.data.message || '获取系统信息失败')
+      throw new Error(response.data.message || $t('system.getFailed'))
     }
   } catch (error) {
-    ElMessage.error('获取系统信息失败')
+    ElMessage.error($t('system.getFailed'))
   } finally {
     systemLoading.value = false
   }
@@ -301,7 +301,7 @@ const deleteRegistry = async (registry) => {
     await refreshRegistries()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error($t('registry.deleteFailed', { msg: error.message }))
+      ElMessage.error($t('registryDelete.deleteFailed', { msg: error.message }))
     }
   }
 }

@@ -188,7 +188,7 @@
                   size="small"
                   @click="startProject(project.name)"
                 >
-                  启动
+                  {{ $t('dashboard.start') }}
                 </el-button>
                 <el-button
                   v-else
@@ -196,7 +196,7 @@
                   size="small"
                   @click="stopProject(project.name)"
                 >
-                  停止
+                  {{ $t('dashboard.stop') }}
                 </el-button>
               </div>
             </div>

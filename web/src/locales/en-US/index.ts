@@ -225,6 +225,9 @@ export default {
     listFailed: 'Fetch registries failed',
     saveFailed: 'Save registry failed: {msg}'
   },
+  registryDelete: {
+    deleteFailed: 'Delete registry failed: {msg}'
+  },
   system: {
     tab: 'System Info',
     versions: 'Versions',

@@ -54,7 +54,6 @@ func main() {
 	volumeService := service.NewVolumeService(dockerClient)
 	overviewService := service.NewOverviewService(dockerClient, imageService)
 	registryService := service.NewRegistryService()
-	authService := service.NewAuthService()
 
 	// 初始化处理器层
 	h := handler.NewHandler(
@@ -65,7 +64,6 @@ func main() {
 		volumeService,
 		overviewService,
 		registryService,
-		authService,
 	)
 
 	// 设置 Gin 模式
@@ -95,7 +93,7 @@ func main() {
 	r.StaticFile("/", "./web/dist/index.html")
 
 	// 设置 API 路由
-	router.SetupRoutes(h, r, cfg.AuthEnabled)
+	router.SetupRoutes(h, r)
 
 	// 创建 HTTP 服务器
 	srv := &http.Server{

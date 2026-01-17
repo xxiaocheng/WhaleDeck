@@ -21,10 +21,6 @@ type Config struct {
 	Port        string
 	Environment string
 	DockerHost  string
-	Username    string
-	Password    string
-	JWTSecret   string
-	AuthEnabled bool
 	Log         LogConfig
 	BaseDataDir string
 	// Registry settings
@@ -40,10 +36,6 @@ func LoadConfig() *Config {
 		Port:        getEnv("PORT", "8080"),
 		Environment: getEnv("GIN_MODE", "debug"),
 		DockerHost:  getEnv("DOCKER_HOST", "unix:///var/run/docker.sock"),
-		Username:    getEnv("USERNAME", "admin"),
-		Password:    getEnv("PASSWORD", "admin123"),
-		JWTSecret:   getEnv("JWT_SECRET", "whale-deck-secret-key"),
-		AuthEnabled: getEnv("AUTH_ENABLED", "true") == "true",
 		Log: LogConfig{
 			Level:      getEnv("LOG_LEVEL", logrus.DebugLevel.String()),
 			Format:     getEnv("LOG_FORMAT", "json"),

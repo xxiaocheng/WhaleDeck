@@ -18,7 +18,6 @@ type Handler struct {
 	VolumeService    *service.VolumeService
 	OverviewService  *service.OverviewService
 	RegistryService  *service.RegistryService
-	AuthService      *service.AuthService
 
 	// WebSocket 升级器
 	upgrader websocket.Upgrader
@@ -33,7 +32,6 @@ func NewHandler(
 	volumeService *service.VolumeService,
 	overviewService *service.OverviewService,
 	registryService *service.RegistryService,
-	authService *service.AuthService,
 ) *Handler {
 	// 设置服务间的依赖关系
 	imageService.SetContainerService(containerService)
@@ -46,7 +44,6 @@ func NewHandler(
 		VolumeService:    volumeService,
 		OverviewService:  overviewService,
 		RegistryService:  registryService,
-		AuthService:      authService,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				return true // 允许所有来源

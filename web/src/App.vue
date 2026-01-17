@@ -1,10 +1,7 @@
 <template>
   <div id="app">
-    <!-- 登录页面 -->
-    <router-view v-if="$route.path === '/login'" />
-
     <!-- 主应用布局 -->
-    <el-container v-else class="layout-container">
+    <el-container class="layout-container">
       <!-- 侧边栏 -->
       <el-aside width="200px" class="sidebar">
         <div class="logo">
@@ -64,28 +61,11 @@
             <h3>{{ pageTitle }}</h3>
           </div>
           <div class="header-actions">
+            <!-- 语言切换 -->
             <el-select v-model="currentLang" size="small" style="width: 120px" @change="onLangChange">
               <el-option :label="$t('lang.zh')" value="zh-CN" />
               <el-option :label="$t('lang.en')" value="en-US" />
             </el-select>
-            <!-- <el-badge :value="notifications" class="notification-badge">
-              <el-icon size="18"><Bell /></el-icon>
-            </el-badge> -->
-
-            <el-dropdown @command="handleCommand" class="user-dropdown">
-              <span class="user-info">
-                <el-icon>
-                  <User />
-                </el-icon>
-                {{ authStore.user?.username || 'Admin' }}
-                <el-icon>
-                  <ArrowDown />
-                </el-icon>
-              </span>
-              <template #dropdown>
-                <el-dropdown-item command="logout">{{ $t('nav.logout') }}</el-dropdown-item>
-              </template>
-            </el-dropdown>
           </div>
         </el-header>
 
@@ -100,15 +80,9 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore } from './stores/auth.js'
-import { ElMessage, ElMessageBox } from 'element-plus'
+const route = useRoute()
 import { getLang, setLang, t as $t } from './utils/i18n'
 import DockerComposeWhaleIcon from '@/components/icons/DockerComposeWhaleIcon.vue'
-
-const route = useRoute()
-const router = useRouter()
-const authStore = useAuthStore()
-const notifications = ref(0)
 const currentLang = ref(getLang())
 
 const pageTitle = computed(() => {
@@ -123,24 +97,6 @@ const pageTitle = computed(() => {
   }
   return titles[route.path] || 'WhaleDeck'
 })
-
-const handleCommand = async (command) => {
-  if (command === 'logout') {
-    try {
-      await ElMessageBox.confirm($t('common.confirm'), $t('nav.logout'), {
-        type: 'warning'
-      })
-
-      authStore.logout()
-      ElMessage.success($t('nav.logout'))
-      router.push('/login')
-    } catch (error) {
-      // 用户取消
-    }
-  } else if (command === 'profile') {
-    ElMessage.info($t('common.operationFailed'))
-  }
-}
 
 const onLangChange = async (val) => {
   await setLang(val)
@@ -195,24 +151,7 @@ const onLangChange = async (val) => {
   color: #606266;
 }
 
-.user-dropdown {
-  margin-left: 16px;
-}
 
-.user-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  padding: 8px 12px;
-  border-radius: 4px;
-  transition: background-color 0.2s;
-  color: #606266;
-}
-
-.user-info:hover {
-  background-color: #f5f7fa;
-}
 
 .main-content {
   background-color: #f5f7fa;

@@ -18,7 +18,6 @@
 - **实时监控** - WebSocket 实时推送系统资源使用情况
 - **响应式设计** - 适配桌面和平板设备
 - **现代化 UI** - 基于 Element Plus 的美观界面
-- **安全认证** - 镜像源凭证加密存储
 - **容器终端** - 基于 WebSocket 的容器终端连接
 
 ## 技术栈
@@ -28,7 +27,6 @@
 - **Gin** - Web 框架
 - **Docker Engine SDK** - Docker API 集成
 - **WebSocket** - 实时通信
-- **AES 加密** - 敏感信息加密
 
 ### 前端
 - **Vue 3** - 前端框架
@@ -113,10 +111,6 @@ cp env.example .env
 主要配置项：
 
 ```bash
-# 认证配置
-AUTH_ENABLED=false          # 设置为 false 可跳过登录认证（仅开发环境）
-JWT_SECRET=your-secret-key  # JWT 密钥，建议使用强密钥
-
 # 服务器配置
 PORT=8080                   # 服务端口
 GIN_MODE=debug             # 运行模式
@@ -130,22 +124,12 @@ DOCKER_HOST=unix:///var/run/docker.sock
 **方式 1：使用脚本（推荐）**
 
 ```bash
-# 禁用认证的快速启动
-./scripts/dev-no-auth.sh
-
-# 或者启用认证
 ./scripts/dev.sh
 ```
 
 **方式 2：手动启动**
 
 ```bash
-# 禁用认证
-export AUTH_ENABLED=false
-go run main.go
-
-# 或者启用认证
-export AUTH_ENABLED=true
 go run main.go
 ```
 
@@ -158,13 +142,6 @@ npm run dev
 ```
 
 访问 `http://localhost:5173` 查看前端页面。
-
-### 认证说明
-
-- **生产环境**：建议设置 `AUTH_ENABLED=true` 并配置强密码
-- **开发环境**：可设置 `AUTH_ENABLED=false` 跳过登录步骤
-- **JWT 密钥**：重启服务器后，如果 JWT_SECRET 发生变化，之前的登录状态会失效
-- **持久化登录**：登录时勾选"记住我"可延长 token 有效期至 7 天
 
 ## 环境变量
 
@@ -201,7 +178,7 @@ npm run dev
 WhaleDeck 需要访问 Docker Socket (`/var/run/docker.sock`) 来管理 Docker，这意味着容器具有完整的 Docker 守护进程访问权限。请确保：
 
 1. 只在可信环境中运行
-2. 不要暴露到公网，除非配置了适当的认证和加密
+2. 不要暴露到公网，除非配置了额外的安全层（如 VPN 或反向代理认证）
 3. 定期更新到最新版本
 4. 监控容器日志以发现异常活动
 

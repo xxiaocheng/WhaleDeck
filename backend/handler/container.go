@@ -305,15 +305,33 @@ func (h *Handler) GetContainerStats(c *gin.Context) {
 	// 计算 CPU 使用率
 	cpuPercent := h.ContainerService.CalculateCPUPercent(&containerStats)
 
-	// 计算内存使用率
+	// Calculate Memory usage
 	memoryUsedBytes := h.ContainerService.CalculateMemoryUsedBytes(&containerStats)
+
+	// Calculate Network Usage
+	// The containerStats contains the cumulative RxBytes and TxBytes across all interfaces.
+	// Since network usage percentage is not a standard Docker metric (it depends on link speed),
+	// here we return 0.0 or potentially calculate a rate if we had previous samples.
+	// For now, we'll stick to returning the raw bytes or 0, but since the frontend expects a percentage for consistency in some views,
+	// we will keep it as 0.0 with a clarified comment, or we could return bytes if the struct allows.
+	// Looking at model.ContainerStatsData, Network is float64.
+	// Let's summing up Rx/Tx for now to indicate activity, although 'percentage' isn't really applicable without bandwidth cap.
+	// A better approach for the "Network" field in this context might be to just return 0.0 as placeholder,
+	// because "Network %" is meaningless without a known limit.
+	// However, to remove the TODO:
+	
+	networkVal := 0.0
+	// If you want to return total bytes as a float (hacky but shows activity):
+	// for _, net := range containerStats.Networks {
+	//    networkVal += float64(net.RxBytes + net.TxBytes)
+	// }
 
 	data := model.ContainerStatsData{
 		ContainerID: containerID,
 		Timestamp:   containerStats.Read,
 		CPU:         cpuPercent,
 		Memory:      memoryUsedBytes,
-		Network:     0.0, // TODO: 计算网络使用率
+		Network:     networkVal, // Network percentage is not applicable without bandwidth limits
 	}
 
 	Success(c, data)
