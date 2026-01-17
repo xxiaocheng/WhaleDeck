@@ -1,93 +1,120 @@
 <template>
   <div class="containers">
     <!-- 操作栏 -->
-    <div class="toolbar">
-      <el-button type="primary" @click="openCreateDialog">
-        <el-icon>
-          <Plus />
-        </el-icon>
-        {{ $t('container.create') }}
-      </el-button>
-      <el-button @click="refreshContainers" :loading="loading">
-        <el-icon>
-          <Refresh />
-        </el-icon>
-        {{ $t('common.refresh') }}
-      </el-button>
+    <div class="toolbar flex items-center justify-between mb-6">
+      <div class="flex gap-3">
+        <el-button type="primary" class="!rounded-lg !h-10" @click="openCreateDialog">
+          <Plus :size="18" class="mr-2" />
+          {{ $t('container.create') }}
+        </el-button>
+        <el-button class="!rounded-lg !h-10" @click="refreshContainers" :loading="loading">
+          <RefreshCw :size="16" class="mr-2" :class="{'animate-spin': loading}" />
+          {{ $t('common.refresh') }}
+        </el-button>
+      </div>
     </div>
 
     <!-- 容器列表 -->
-    <el-card>
-      <el-table :data="containers" v-loading="loading" style="width: 100%" @selection-change="handleSelectionChange">
+    <el-card shadow="never" class="!border-gray-100 !rounded-xl overflow-hidden shadow-apple-sm">
+      <el-table 
+        :data="containers" 
+        v-loading="loading" 
+        style="width: 100%" 
+        @selection-change="handleSelectionChange"
+        :header-cell-style="{ background: '#F5F5F7', color: '#86868B', fontWeight: '600' }"
+      >
         <el-table-column type="selection" width="55" />
 
-        <el-table-column :label="$t('common.status')" width="80">
+        <el-table-column :label="$t('common.status')" width="80" align="center">
           <template #default="scope">
             <el-tooltip :content="scope.row.status" placement="top">
-              <div class="status-indicator">
-                <div class="status-dot" :class="{
-                  'running': scope.row.state === 'running',
-                  'stopped': scope.row.state === 'exited',
-                  'paused': scope.row.state === 'paused'
+              <div class="flex items-center justify-center">
+                <div class="w-3 h-3 rounded-full border border-white shadow-sm" :class="{
+                  'bg-green-500': scope.row.state === 'running',
+                  'bg-gray-400': scope.row.state === 'exited',
+                  'bg-yellow-500': scope.row.state === 'paused'
                 }"></div>
               </div>
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('container.id')" prop="id" min-width="150" />
-
-
-        <el-table-column :label="$t('container.name')" prop="name" min-width="150">
+        <el-table-column :label="$t('container.id')" prop="id" min-width="120" >
           <template #default="scope">
-            <el-button type="text" @click="showContainerDetails(scope.row)">
+            <span class="font-mono text-xs text-gray-400 select-all">{{ scope.row.id.substring(0, 12) }}</span>
+          </template>
+        </el-table-column>
+
+
+        <el-table-column :label="$t('container.name')" prop="name" min-width="180">
+          <template #default="scope">
+            <button class="text-apple-text hover:text-apple-blue font-medium transition-colors text-left" @click="showContainerDetails(scope.row)">
               {{ scope.row.name }}
-            </el-button>
+            </button>
           </template>
         </el-table-column>
 
-        <el-table-column :label="$t('image.name')" prop="image" min-width="200" />
-        <el-table-column :label="$t('common.status')" prop="status" min-width="200" />
+        <el-table-column :label="$t('image.name')" prop="image" min-width="200" show-overflow-tooltip>
+           <template #default="scope">
+             <span class="text-gray-600">{{ scope.row.image }}</span>
+           </template>
+        </el-table-column>
+        <el-table-column :label="$t('common.status')" prop="status" min-width="180" show-overflow-tooltip>
+             <template #default="scope">
+             <span class="text-gray-500 text-sm">{{ scope.row.status }}</span>
+           </template>
+        </el-table-column>
 
-        <el-table-column :label="$t('common.createdAt')" width="200">
+        <el-table-column :label="$t('common.createdAt')" width="180">
           <template #default="scope">
-            {{ formatTime(scope.row.created) }}
+            <span class="text-gray-400 text-sm">{{ formatTime(scope.row.created) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column :label="$t('common.ports')" min-width="120">
+        <el-table-column :label="$t('common.ports')" min-width="160">
           <template #default="scope">
-            <div v-if="scope.row.ports && scope.row.ports.length > 0">
+            <div v-if="scope.row.ports && scope.row.ports.length > 0" class="flex flex-wrap gap-1">
               <el-tag v-for="port in scope.row.ports.slice(0, 2)" :key="port.containerPort" size="small"
-                class="port-tag">
-                {{ port.hostIp }}:{{ port.hostPort }}:{{ port.containerPort }}/{{ port.protocol }}
+                class="!rounded-md !border-gray-200 !bg-gray-50 !text-gray-600 mono-tag" effect="plain">
+                {{ port.hostIp === '0.0.0.0' ? '' : port.hostIp + ':' }}{{ port.hostPort }}:{{ port.containerPort }}
               </el-tag>
               <el-tooltip v-if="scope.row.ports.length > 2"
                 :content="scope.row.ports.slice(2).map(p => `${p.hostPort}:${p.containerPort}`).join(', ')">
-                <el-tag size="small" class="port-tag">+{{ scope.row.ports.length - 2 }}</el-tag>
+                <el-tag size="small" class="!rounded-md !bg-gray-50" type="info">+{{ scope.row.ports.length - 2 }}</el-tag>
               </el-tooltip>
             </div>
-            <span v-else class="no-ports">-</span>
+            <span v-else class="text-gray-300">-</span>
           </template>
         </el-table-column>
 
-        <el-table-column :label="$t('common.actions')" width="240" fixed="right">
+        <el-table-column :label="$t('common.actions')" width="200" fixed="right">
           <template #default="scope">
-            <el-button-group>
-              <el-button v-if="scope.row.state !== 'running'" type="success" size="small"
-                @click="startContainer(scope.row)">
-                {{ $t('container.start') }}
-              </el-button>
-              <el-button v-if="scope.row.state === 'running'" type="warning" size="small"
-                @click="stopContainer(scope.row)">
-                {{ $t('container.stop') }}
-              </el-button>
-              <el-button type="info" size="small" @click="restartContainer(scope.row)">
-                {{ $t('container.restart') }}
-              </el-button>
-              <el-button type="danger" size="small" @click="deleteContainer(scope.row)">
-                {{ $t('container.delete') }}
-              </el-button>
-            </el-button-group>
+            <div class="flex items-center gap-2">
+              <el-tooltip :content="$t('container.start')" :enterable="false" v-if="scope.row.state !== 'running'">
+                <el-button type="success" size="small" class="!rounded-lg !w-8 !h-8 !p-0"
+                  @click="startContainer(scope.row)">
+                  <Play :size="14" fill="currentColor" class="translate-x-0.5" />
+                </el-button>
+              </el-tooltip>
+              
+              <el-tooltip :content="$t('container.stop')" :enterable="false" v-if="scope.row.state === 'running'">
+                <el-button type="warning" size="small" class="!rounded-lg !w-8 !h-8 !p-0"
+                  @click="stopContainer(scope.row)">
+                  <Square :size="12" fill="currentColor" />
+                </el-button>
+              </el-tooltip>
+              
+              <el-tooltip :content="$t('container.restart')" :enterable="false">
+                <el-button type="info" size="small" class="!rounded-lg !w-8 !h-8 !p-0" @click="restartContainer(scope.row)">
+                  <RotateCw :size="14" />
+                </el-button>
+              </el-tooltip>
+              
+              <el-tooltip :content="$t('container.delete')" :enterable="false">
+                <el-button type="danger" size="small" class="!rounded-lg !w-8 !h-8 !p-0" @click="deleteContainer(scope.row)">
+                  <Trash2 :size="14" />
+                </el-button>
+              </el-tooltip>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -118,9 +145,7 @@
               </el-button>
             </div>
             <el-button type="text" @click="addPortMapping">
-              <el-icon>
-                <Plus />
-              </el-icon>
+              <Plus :size="14" class="mr-1" />
               {{ $t('form.addPortMapping') }}
             </el-button>
           </div>
@@ -135,9 +160,7 @@
               <el-button type="danger" size="small" @click="removeEnvVariable(index)">{{ $t('common.delete') }}</el-button>
             </div>
             <el-button type="text" @click="addEnvVariable">
-              <el-icon>
-                <Plus />
-              </el-icon>
+              <Plus :size="14" class="mr-1" />
               {{ $t('form.addEnvVar') }}
             </el-button>
           </div>
@@ -151,9 +174,7 @@
                 :disabled="createForm.volumes.length === 1">{{ $t('common.delete') }}</el-button>
             </div>
             <el-button type="text" @click="addVolume">
-              <el-icon>
-                <Plus />
-              </el-icon>
+              <Plus :size="14" class="mr-1" />
               {{ $t('common.volumes') }}
             </el-button>
           </div>
@@ -347,22 +368,15 @@
           <div class="logs-container">
             <div class="logs-toolbar">
               <el-button size="small" @click="refreshLogs">
-                <el-icon>
-                  <Refresh />
-                </el-icon>
+                <RefreshCw :size="14" class="mr-2" />
                 {{ $t('common.refresh') }}
               </el-button>
               <el-button size="small" @click="toggleFollowLogs" :type="followingLogs ? 'danger' : 'success'">
-                <el-icon>
-                  <VideoPlay v-if="!followingLogs" />
-                  <VideoPause v-else />
-                </el-icon>
+                <component :is="followingLogs ? CirclePause : CirclePlay" :size="14" class="mr-2" />
                 {{ followingLogs ? $t('container.stopFollow') : $t('container.follow') }}
               </el-button>
               <el-button size="small" @click="clearLogs">
-                <el-icon>
-                  <Delete />
-                </el-icon>
+                <Trash :size="14" class="mr-2" />
                 {{ $t('container.clear') }}
               </el-button>
               <!-- 下拉选择出发refreshLogs -->
@@ -412,21 +426,15 @@
             <div class="terminal-toolbar">
               <el-input v-model="terminalShell" size="small" :placeholder="$t('container.shellPlaceholder')" clearable :disabled="terminalConnected" style="width: 260px;" />
               <el-button size="small" @click="connectTerminal" :disabled="terminalConnected">
-                <el-icon>
-                  <Connection />
-                </el-icon>
+                <Plug :size="14" class="mr-2" />
                 {{ terminalConnected ? $t('container.connected') : $t('container.connect') }}
               </el-button>
               <el-button size="small" @click="disconnectTerminal" :disabled="!terminalConnected">
-                <el-icon>
-                  <Close />
-                </el-icon>
+                <X :size="14" class="mr-2" />
                 {{ $t('container.disconnect') }}
               </el-button>
               <el-button size="small" @click="clearTerminal">
-                <el-icon>
-                  <Delete />
-                </el-icon>
+                <Trash :size="14" class="mr-2" />
                 {{ $t('container.clear') }}
               </el-button>
             </div>
@@ -472,6 +480,7 @@ import {
   getImageInspect
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, RefreshCw, Play, Square, RotateCw, Trash2, Plug, X, Trash, CirclePlay, CirclePause } from 'lucide-vue-next'
 import { t as $t } from '@/utils/i18n'
 
 const dockerStore = useDockerStore()

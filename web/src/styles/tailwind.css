@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@theme {
+    --color-apple-blue: #007AFF;
+    --color-apple-blue-hover: #0062CC;
+    --color-apple-gray-50: #F5F5F7;
+    --color-apple-gray-100: #E5E5EA;
+    --color-apple-gray-200: #D1D1D6;
+    --color-apple-gray-300: #C7C7CC;
+    --color-apple-text: #1D1D1F;
+    --color-apple-text-secondary: #86868B;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+    --radius-apple-card: 12px;
+    --radius-apple-btn: 8px;
+
+    --shadow-apple-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
+    --shadow-apple-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+    --shadow-apple-lg: 0 12px 32px rgba(0, 0, 0, 0.12);
+    --shadow-apple-focus: 0 0 0 4px rgba(0, 122, 255, 0.25);
+
+    --ease-apple-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+    --blur-apple: 20px;
+}
+
+:root {
+    --apple-blue: #007AFF;
+    --apple-bg: #F5F5F7;
+}
+
+body {
+    @apply bg-apple-gray-50 text-apple-text font-sans antialiased;
+    background-color: var(--apple-bg);
+}
+
+/* Glassmorphism Utilities */
+.glass {
+    @apply bg-white/70 backdrop-blur-apple border border-white/20 shadow-apple-sm supports-[backdrop-filter]:bg-white/60;
+}
+
+.glass-dark {
+    @apply bg-gray-900/70 backdrop-blur-apple border border-white/10 shadow-apple-sm supports-[backdrop-filter]:bg-gray-900/60;
+}
+
+/* Overriding Element Plus to match Apple Style */
+:root {
+    --el-color-primary: #007AFF;
+    --el-color-primary-light-3: #4da3ff;
+    --el-color-primary-light-5: #80bdff;
+    --el-color-primary-light-7: #b3d7ff;
+    --el-color-primary-light-8: #cce4ff;
+    --el-color-primary-light-9: #e6f2ff;
+    --el-color-primary-dark-2: #0062cc;
+
+    --el-bg-color: #ffffff;
+    --el-bg-color-page: #F5F5F7;
+
+    --el-border-radius-base: 8px;
+    --el-border-radius-small: 6px;
+    --el-border-radius-round: 20px;
+}
+
+/* Customize Button Transition */
+.el-button {
+    transition: all 0.3s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.el-card {
+    border-radius: 12px;
+    border: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}

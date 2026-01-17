@@ -1,21 +1,21 @@
 <template>
   <div class="settings">
-    <el-tabs v-model="activeTab">
+    <el-tabs v-model="activeTab" class="bg-white rounded-xl shadow-apple-sm p-4">
       <el-tab-pane :label="$t('registry.manage')" name="registries">
-        <div class="registries-section">
-          <div class="toolbar">
-            <el-button type="primary" @click="showCreateRegistryDialog = true">
-              <el-icon><Plus /></el-icon>
+        <div class="registries-section mt-2">
+          <div class="toolbar flex items-center gap-3 mb-6">
+            <el-button type="primary" class="!rounded-lg !h-10" @click="showCreateRegistryDialog = true">
+              <Plus :size="18" class="mr-2" />
               {{ $t('registry.add') }}
             </el-button>
-            <el-button @click="refreshRegistries" :loading="loading">
-              <el-icon><Refresh /></el-icon>
+            <el-button class="!rounded-lg !h-10" @click="refreshRegistries" :loading="loading">
+              <RefreshCw :size="16" class="mr-2" :class="{'animate-spin': loading}" />
               {{ $t('common.refresh') }}
             </el-button>
           </div>
 
-          <el-card>
-            <el-table :data="registries" v-loading="loading" style="width: 100%">
+          <el-card shadow="never" class="!border-gray-100 !rounded-xl overflow-hidden">
+            <el-table :data="registries" v-loading="loading" style="width: 100%" :header-cell-style="{ background: '#F5F5F7', color: '#86868B' }">
               <el-table-column :label="$t('registry.name')" prop="name" min-width="150" />
               <el-table-column :label="$t('registry.url')" prop="url" min-width="250" />
               <el-table-column :label="$t('registry.username')" prop="username" width="150" />
@@ -173,6 +173,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { Plus, RefreshCw } from 'lucide-vue-next'
 import { t as $t } from '@/utils/i18n'
 import {
   getRegistries,
