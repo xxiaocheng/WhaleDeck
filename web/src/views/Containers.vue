@@ -12,6 +12,25 @@
           {{ $t('common.refresh') }}
         </el-button>
       </div>
+      <div class="flex items-center gap-3">
+        <el-select v-model="filterStatus" clearable :placeholder="$t('common.status')" class="!w-32" @change="refreshContainers">
+          <el-option value="running" :label="$t('container.running')" />
+          <el-option value="exited" :label="$t('container.exited')" />
+          <el-option value="paused" :label="$t('container.paused')" />
+        </el-select>
+        <el-input 
+          v-model="searchKeyword" 
+          :placeholder="$t('common.search')" 
+          class="!w-64"
+          clearable
+          @clear="refreshContainers"
+          @keyup.enter="refreshContainers"
+        >
+          <template #prefix>
+            <Search :size="14" class="text-gray-400" />
+          </template>
+        </el-input>
+      </div>
     </div>
 
     <!-- 容器列表 -->
@@ -25,95 +44,142 @@
       >
         <el-table-column type="selection" width="55" />
 
-        <el-table-column :label="$t('common.status')" width="80" align="center">
+        <!-- 容器信息：合并名称、ID、状态点 -->
+        <el-table-column :label="$t('container.name')" min-width="240">
           <template #default="scope">
-            <el-tooltip :content="scope.row.status" placement="top">
-              <div class="flex items-center justify-center">
-                <div class="w-3 h-3 rounded-full border border-white shadow-sm" :class="{
-                  'bg-green-500': scope.row.state === 'running',
-                  'bg-gray-400': scope.row.state === 'exited',
-                  'bg-yellow-500': scope.row.state === 'paused'
+            <div class="flex items-start gap-3">
+              <!-- 状态图标 -->
+              <el-tooltip :content="scope.row.state" placement="top">
+                <div class="mt-1.5 w-2.5 h-2.5 rounded-full flex-shrink-0" :class="{
+                  'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]': scope.row.state === 'running',
+                  'bg-gray-300': scope.row.state === 'exited' || scope.row.state === 'created',
+                  'bg-yellow-500': scope.row.state === 'paused' || scope.row.state === 'restarting',
+                  'bg-red-500': scope.row.state === 'dead'
                 }"></div>
-              </div>
-            </el-tooltip>
-          </template>
-        </el-table-column>
-        <el-table-column :label="$t('container.id')" prop="id" min-width="120" >
-          <template #default="scope">
-            <span class="font-mono text-xs text-gray-400 select-all">{{ scope.row.id.substring(0, 12) }}</span>
-          </template>
-        </el-table-column>
-
-
-        <el-table-column :label="$t('container.name')" prop="name" min-width="180">
-          <template #default="scope">
-            <button class="text-apple-text hover:text-apple-blue font-medium transition-colors text-left" @click="showContainerDetails(scope.row)">
-              {{ scope.row.name }}
-            </button>
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="$t('image.name')" prop="image" min-width="200" show-overflow-tooltip>
-           <template #default="scope">
-             <span class="text-gray-600">{{ scope.row.image }}</span>
-           </template>
-        </el-table-column>
-        <el-table-column :label="$t('common.status')" prop="status" min-width="180" show-overflow-tooltip>
-             <template #default="scope">
-             <span class="text-gray-500 text-sm">{{ scope.row.status }}</span>
-           </template>
-        </el-table-column>
-
-        <el-table-column :label="$t('common.createdAt')" width="180">
-          <template #default="scope">
-            <span class="text-gray-400 text-sm">{{ formatTime(scope.row.created) }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="$t('common.ports')" min-width="160">
-          <template #default="scope">
-            <div v-if="scope.row.ports && scope.row.ports.length > 0" class="flex flex-wrap gap-1">
-              <el-tag v-for="port in scope.row.ports.slice(0, 2)" :key="port.containerPort" size="small"
-                class="!rounded-md !border-gray-200 !bg-gray-50 !text-gray-600 mono-tag" effect="plain">
-                {{ port.hostIp === '0.0.0.0' ? '' : port.hostIp + ':' }}{{ port.hostPort }}:{{ port.containerPort }}
-              </el-tag>
-              <el-tooltip v-if="scope.row.ports.length > 2"
-                :content="scope.row.ports.slice(2).map(p => `${p.hostPort}:${p.containerPort}`).join(', ')">
-                <el-tag size="small" class="!rounded-md !bg-gray-50" type="info">+{{ scope.row.ports.length - 2 }}</el-tag>
               </el-tooltip>
+              
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-2">
+                   <button class="font-semibold text-gray-900 hover:text-blue-600 truncate transition-colors text-left" 
+                    @click="showContainerDetails(scope.row)">
+                    {{ scope.row.name }}
+                  </button>
+                </div>
+                <!-- ID 显示 -->
+                <div class="flex items-center gap-2 mt-0.5">
+                  <span class="text-xs font-mono text-gray-400 bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">
+                    {{ scope.row.id.substring(0, 12) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+
+        <!-- 镜像信息 -->
+        <el-table-column :label="$t('image.name')" min-width="200">
+           <template #default="scope">
+             <div class="flex flex-col min-w-0">
+               <el-tooltip :content="scope.row.image" placement="top" :show-after="500">
+                 <span class="text-sm text-gray-700 font-medium truncate">{{ formatImageName(scope.row.image) }}</span>
+               </el-tooltip>
+               <span class="text-xs text-gray-400 bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-md self-start mt-1 max-w-full truncate border border-blue-100">
+                 {{ formatImageTag(scope.row.image) }}
+               </span>
+             </div>
+           </template>
+        </el-table-column>
+
+        <!-- 状态文本 -->
+        <el-table-column :label="$t('common.status')" prop="status" min-width="150">
+             <template #default="scope">
+             <div class="flex flex-col">
+               <span class="text-sm font-medium" :class="{
+                 'text-green-600': scope.row.state === 'running',
+                 'text-gray-500': scope.row.state === 'exited',
+                 'text-yellow-600': scope.row.state === 'paused'
+               }">{{ scope.row.state.toUpperCase() }}</span>
+               <span class="text-xs text-gray-400 truncate" :title="scope.row.status">{{ scope.row.status }}</span>
+             </div>
+           </template>
+        </el-table-column>
+
+        <!-- 端口 -->
+        <el-table-column :label="$t('common.ports')" min-width="180">
+          <template #default="scope">
+            <div v-if="scope.row.ports && scope.row.ports.length > 0" class="flex flex-col gap-1">
+              <div v-for="port in scope.row.ports.slice(0, 2)" :key="port.containerPort" 
+                class="text-xs text-gray-600 font-mono bg-gray-50 px-2 py-1 rounded border border-gray-200 inline-block w-fit">
+                {{ port.hostIp === '0.0.0.0' ? '' : port.hostIp + ':' }}{{ port.hostPort }} -> {{ port.containerPort }}
+              </div>
+              <el-popover v-if="scope.row.ports.length > 2" placement="top" trigger="hover" width="auto">
+                <template #reference>
+                  <span class="text-xs text-blue-500 cursor-pointer hover:underline pl-1">+{{ scope.row.ports.length - 2 }} more</span>
+                </template>
+                <div class="flex flex-col gap-1">
+                  <div v-for="port in scope.row.ports.slice(2)" :key="port.containerPort" 
+                    class="text-xs text-gray-600 font-mono">
+                    {{ port.hostIp === '0.0.0.0' ? '' : port.hostIp + ':' }}{{ port.hostPort }} -> {{ port.containerPort }}
+                  </div>
+                </div>
+              </el-popover>
             </div>
             <span v-else class="text-gray-300">-</span>
           </template>
         </el-table-column>
 
-        <el-table-column :label="$t('common.actions')" width="200" fixed="right">
+        <!-- 创建时间 -->
+        <el-table-column :label="$t('common.createdAt')" width="140">
           <template #default="scope">
-            <div class="flex items-center gap-2">
-              <el-tooltip :content="$t('container.start')" :enterable="false" v-if="scope.row.state !== 'running'">
-                <el-button type="success" size="small" class="!rounded-lg !w-8 !h-8 !p-0"
-                  @click="startContainer(scope.row)">
-                  <Play :size="14" fill="currentColor" class="translate-x-0.5" />
-                </el-button>
+            <el-tooltip :content="formatTime(scope.row.created, { format: { dateStyle: 'medium', timeStyle: 'medium' } })">
+              <span class="text-sm text-gray-500">{{ formatFromNow(scope.row.created) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+
+        <!-- 操作 -->
+        <el-table-column width="100" fixed="right">
+          <template #header>
+             <span class="sr-only">{{ $t('common.actions') }}</span>
+          </template>
+          <template #default="scope">
+            <div class="flex items-center justify-end gap-1">
+              <!-- 快捷操作：Start/Stop -->
+              <el-tooltip :content="scope.row.state === 'running' ? $t('container.stop') : $t('container.start')" :enterable="false" :show-after="800">
+                <button 
+                  class="p-1.5 rounded-lg transition-colors"
+                  :class="scope.row.state === 'running' 
+                    ? 'text-orange-500 hover:bg-orange-50' 
+                    : 'text-green-600 hover:bg-green-50'"
+                  @click="scope.row.state === 'running' ? stopContainer(scope.row) : startContainer(scope.row)"
+                >
+                  <Square v-if="scope.row.state === 'running'" :size="16" fill="currentColor" class="opacity-80" />
+                  <Play v-else :size="16" fill="currentColor" />
+                </button>
               </el-tooltip>
-              
-              <el-tooltip :content="$t('container.stop')" :enterable="false" v-if="scope.row.state === 'running'">
-                <el-button type="warning" size="small" class="!rounded-lg !w-8 !h-8 !p-0"
-                  @click="stopContainer(scope.row)">
-                  <Square :size="12" fill="currentColor" />
-                </el-button>
-              </el-tooltip>
-              
-              <el-tooltip :content="$t('container.restart')" :enterable="false">
-                <el-button type="info" size="small" class="!rounded-lg !w-8 !h-8 !p-0" @click="restartContainer(scope.row)">
-                  <RotateCw :size="14" />
-                </el-button>
-              </el-tooltip>
-              
-              <el-tooltip :content="$t('container.delete')" :enterable="false">
-                <el-button type="danger" size="small" class="!rounded-lg !w-8 !h-8 !p-0" @click="deleteContainer(scope.row)">
-                  <Trash2 :size="14" />
-                </el-button>
-              </el-tooltip>
+
+              <!-- 更多操作下拉菜单 -->
+               <el-dropdown trigger="click" @command="(cmd) => handleCommand(cmd, scope.row)">
+                <button class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
+                  <MoreHorizontal :size="18" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu class="min-w-[120px]">
+                    <el-dropdown-item command="terminal" :icon="TerminalSquare">
+                      {{ $t('container.terminal') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="logs" :icon="FileText">
+                      {{ $t('container.logs') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="restart" :icon="RotateCw" divided>
+                      {{ $t('container.restart') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="delete" :icon="Trash2" class="!text-red-500">
+                      {{ $t('container.delete') }}
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </template>
         </el-table-column>
@@ -218,145 +284,167 @@
       @close="cleanupOnClose">
       <el-tabs v-model="activeDetailsTab">
         <el-tab-pane :label="$t('common.info')" name="info">
-          <div v-if="containerDetails" class="container-details">
-            <el-row :gutter="20">
-              <el-col :span="24">
-                <el-card :header="$t('common.info')" class="detail-card">
-                  <el-descriptions :column="2" border>
-                    <el-descriptions-item :label="$t('container.id')">
-                      <el-text type="primary" class="container-id">{{ containerDetails.id?.substring(0, 12) }}</el-text>
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('container.name')">
-                      {{ containerDetails.name?.replace(/^\//, '') }}
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('image.name')">
-                      {{ containerDetails.config?.Image }}
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('common.status')">
-                      <el-tag >
-                        {{ containerDetails.status }}
-                      </el-tag>
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('common.createdAt')" :span="2">
-                      {{ formatTime(containerDetails.created) }}
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('container.restartPolicy')" :span="2">
-                      {{ containerDetails.hostConfig?.RestartPolicy?.Name || 'no' }}
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('container.startedAt')" :span="2" v-if="containerDetails.state?.StartedAt">
-                      {{ formatTime(containerDetails.state.StartedAt) }}
-                    </el-descriptions-item>
-                  </el-descriptions>
-                </el-card>
-              </el-col>
-            </el-row>
-
-            <el-row :gutter="20" style="margin-top: 20px;">
-              <el-col :span="12">
-                <el-card :header="$t('container.networkInfo')" class="detail-card">
-                  <el-descriptions :column="1" border>
-                    <el-descriptions-item :label="$t('container.networkMode')">
-                      {{ containerDetails.hostConfig?.NetworkMode }}
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('container.ipAddress')" v-if="containerDetails.networkSettings?.IPAddress">
-                      {{ containerDetails.networkSettings.IPAddress }}/{{ containerDetails.networkSettings.IPPrefixLen }}
-                    </el-descriptions-item>
-                  </el-descriptions>
-                </el-card>
-              </el-col>
-            </el-row>
-
-            <el-row :gutter="20" style="margin-top: 20px;">
-              <el-col :span="24">
-                <el-card :header="$t('container.command')" class="detail-card">
-                  <el-descriptions :column="1" border>
-                    <el-descriptions-item :label="$t('container.entrypoint')" v-if="containerDetails.config?.Entrypoint?.length">
-                      <el-tag v-for="(entry, index) in containerDetails.config.Entrypoint" :key="index" size="small" style="margin-right: 4px;">
-                        {{ entry }}
-                      </el-tag>
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('common.command')" v-if="containerDetails.config?.Cmd?.length">
-                      <el-tag v-for="(cmd, index) in containerDetails.config.Cmd" :key="index" size="small" style="margin-right: 4px;">
-                        {{ cmd }}
-                      </el-tag>
-                    </el-descriptions-item>
-                    <el-descriptions-item :label="$t('container.workingDir')" v-if="containerDetails.config?.WorkingDir">
-                      {{ containerDetails.config.WorkingDir }}
-                    </el-descriptions-item>
-                  </el-descriptions>
-                </el-card>
-              </el-col>
-            </el-row>
-
-            <el-row :gutter="20" style="margin-top: 20px;">
-              <el-col :span="24">
-                <el-card :header="$t('common.ports')" class="detail-card">
-                  <div v-if="containerDetails.ports.length > 0" class="ports-list">
-                    <div 
-                      v-for="(p, idx) in containerDetails.ports" 
-                      :key="idx"
-                      class="port-item"
-                    >
-                      <el-tag size="small" type="primary">
-                        {{ (p.hostIp || '0.0.0.0') + ':' + p.hostPort }}/{{ p.protocol }} → {{ p.containerPort }}
-                      </el-tag>
-                    </div>
+          <div v-if="containerDetails" class="container-details space-y-6">
+            <!-- 基本信息 -->
+            <section>
+              <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-blue-500 rounded-full"></div>
+                {{ $t('common.info') }}
+              </h3>
+              <div class="border border-gray-200 rounded-lg overflow-hidden text-sm">
+                <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.id') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 font-mono flex items-center border-r border-gray-100">{{ containerDetails.id?.substring(0, 12) }}</div>
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.name') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ containerDetails.name?.replace(/^\//, '') }}</div>
+                </div>
+                
+                <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('image.name') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100 truncate" :title="containerDetails.config?.Image">{{ containerDetails.config?.Image }}</div>
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('common.status') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">
+                    <span :class="{
+                      'text-green-600 font-medium': containerDetails.state?.Running,
+                      'text-gray-500': !containerDetails.state?.Running
+                    }">{{ containerDetails.status }}</span>
                   </div>
-                  <div v-else class="no-data">
-                    {{ $t('container.noPorts') }}
-                  </div>
-                </el-card>
-              </el-col>
-            </el-row>
+                </div>
 
-            <el-row :gutter="20" style="margin-top: 20px;">
-              <el-col :span="24">
-                <el-card :header="$t('form.envVars')" class="detail-card">
-                  <div v-if="containerDetails.config?.Env?.length" class="env-list">
-                    <div 
-                      v-for="(env, index) in containerDetails.config.Env" 
-                      :key="index" 
-                      class="env-item"
-                    >
-                      <el-tooltip :content="env" placement="top" effect="dark">
-                        <el-tag size="small" type="info" class="env-tag">
-                          <span class="env-key">{{ env.split('=')[0] }}</span>
-                          <span class="env-separator">=</span>
-                          <span class="env-value">{{ env.split('=').slice(1).join('=') }}</span>
-                        </el-tag>
-                      </el-tooltip>
-                    </div>
-                  </div>
-                  <div v-else class="no-data">
-                    {{ $t('container.noEnvVars') }}
-                  </div>
-                </el-card>
-              </el-col>
-            </el-row>
+                <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('common.createdAt') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ formatTime(containerDetails.created) }}</div>
+                   <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.startedAt') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ containerDetails.state?.StartedAt ? formatTime(containerDetails.state.StartedAt) : '-' }}</div>
+                </div>
 
-            <el-row :gutter="20" style="margin-top: 20px;">
-              <el-col :span="24">
-                <el-card :header="$t('common.volumes')" class="detail-card">
-                  <div v-if="containerDetails.mounts?.length" class="volumes-list">
-                    <div 
-                      v-for="(mount, index) in containerDetails.mounts" 
-                      :key="index" 
-                      class="volume-item"
-                    >
-                      <el-tag size="small" type="warning" class="volume-tag">
-                        <span class="volume-source">{{ mount.Source }}</span>
-                        <span class="volume-separator">:</span>
-                        <span class="volume-destination">{{ mount.Destination }}</span>
-                        <span class="volume-mode">:{{ mount.RW ? 'rw' : 'ro' }}</span>
-                      </el-tag>
-                    </div>
+                 <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.restartPolicy') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ containerDetails.hostConfig?.RestartPolicy?.Name || 'no' }}</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 网络信息 -->
+            <section>
+              <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-teal-500 rounded-full"></div>
+                {{ $t('container.networkInfo') }}
+              </h3>
+              <div class="border border-gray-200 rounded-lg overflow-hidden text-sm">
+                 <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.networkMode') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ containerDetails.hostConfig?.NetworkMode }}</div>
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.ipAddress') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">
+                    {{ containerDetails.networkSettings?.IPAddress ? `${containerDetails.networkSettings.IPAddress}/${containerDetails.networkSettings.IPPrefixLen}` : '-' }}
                   </div>
-                  <div v-else class="no-data">
+                </div>
+              </div>
+            </section>
+
+             <!-- 命令 & 环境 -->
+            <section>
+              <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+                运行配置
+              </h3>
+              <div class="border border-gray-200 rounded-lg overflow-hidden text-sm">
+                 <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.entrypoint') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex flex-wrap gap-1 items-center">
+                     <span v-if="containerDetails.config?.Entrypoint?.length" class="flex flex-wrap gap-1">
+                        <code v-for="(entry, index) in containerDetails.config.Entrypoint" :key="index" class="bg-gray-100 px-1.5 py-0.5 rounded text-xs text-purple-600 font-mono border border-gray-200">{{ entry }}</code>
+                     </span>
+                     <span v-else class="text-gray-400">-</span>
+                  </div>
+                </div>
+                 <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('common.command') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex flex-wrap gap-1 items-center">
+                     <span v-if="containerDetails.config?.Cmd?.length" class="flex flex-wrap gap-1">
+                        <code v-for="(cmd, index) in containerDetails.config.Cmd" :key="index" class="bg-gray-100 px-1.5 py-0.5 rounded text-xs text-blue-600 font-mono border border-gray-200">{{ cmd }}</code>
+                     </span>
+                     <span v-else class="text-gray-400">-</span>
+                  </div>
+                </div>
+                 <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('container.workingDir') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 font-mono">{{ containerDetails.config?.WorkingDir || '-' }}</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 端口信息 -->
+            <section>
+              <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-orange-500 rounded-full"></div>
+                {{ $t('common.ports') }}
+              </h3>
+              <div class="bg-white border boundary-gray-200 rounded-lg p-4">
+                <div v-if="containerDetails.ports.length > 0" class="flex flex-wrap gap-2">
+                  <div v-for="(p, idx) in containerDetails.ports" :key="idx">
+                    <el-tag size="default" type="primary" class="!text-sm !px-3 font-mono" effect="light">
+                      {{ (p.hostIp || '0.0.0.0') + ':' + p.hostPort }}/{{ p.protocol }} → {{ p.containerPort }}
+                    </el-tag>
+                  </div>
+                </div>
+                <div v-else class="text-gray-400 text-sm py-2 text-center bg-gray-50 rounded border border-dashed border-gray-200">
+                  {{ $t('container.noPorts') }}
+                </div>
+              </div>
+            </section>
+
+            <!-- 环境变量 -->
+            <section>
+              <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-green-500 rounded-full"></div>
+                {{ $t('form.envVars') }}
+              </h3>
+              <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 max-h-[300px] overflow-y-auto custom-scrollbar">
+                <div v-if="containerDetails.config?.Env?.length" class="grid grid-cols-1 gap-2">
+                  <div v-for="(env, index) in containerDetails.config.Env" :key="index" 
+                    class="text-xs font-mono bg-white px-3 py-2 rounded border border-gray-200 break-all flex group hover:border-blue-300 transition-colors">
+                    <span class="text-blue-600 font-semibold mr-1 select-all">{{ env.split('=')[0] }}</span>
+                    <span class="text-gray-400 mr-1">=</span>
+                    <span class="text-gray-700 select-all">{{ env.split('=').slice(1).join('=') }}</span>
+                  </div>
+                </div>
+                <div v-else class="text-gray-400 text-sm py-2 text-center">
+                  {{ $t('container.noEnvVars') }}
+                </div>
+              </div>
+            </section>
+
+            <!-- 挂载卷 -->
+            <section>
+               <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                <div class="w-1 h-4 bg-pink-500 rounded-full"></div>
+                {{ $t('common.volumes') }}
+              </h3>
+              <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                <div v-if="containerDetails.mounts?.length">
+                   <div v-for="(mount, index) in containerDetails.mounts" :key="index" 
+                    class="p-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 flex flex-col gap-1">
+                      <div class="flex items-center gap-2 text-xs">
+                        <span class="bg-pink-50 text-pink-600 px-1.5 py-0.5 rounded border border-pink-100 font-medium">Host</span>
+                        <span class="font-mono text-gray-700 break-all">{{ mount.Source }}</span>
+                      </div>
+                      <div class="flex items-center gap-2 pl-0.5">
+                         <div class="w-px h-3 bg-gray-300 ml-3"></div>
+                      </div>
+                      <div class="flex items-center gap-2 text-xs">
+                        <span class="bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded border border-blue-100 font-medium">Container</span>
+                        <span class="font-mono text-gray-700 break-all">{{ mount.Destination }}</span>
+                        <span class="ml-auto text-xs text-gray-400 bg-gray-100 px-1.5 rounded">{{ mount.RW ? 'RW' : 'RO' }}</span>
+                      </div>
+                   </div>
+                </div>
+                 <div v-else class="text-gray-400 text-sm py-4 text-center">
                     {{ $t('container.noVolumes') }}
                   </div>
-                </el-card>
-              </el-col>
-            </el-row>
+              </div>
+            </section>
           </div>
           <div v-else-if="selectedContainer" class="loading-container">
             <el-skeleton :rows="4" animated />
@@ -365,35 +453,17 @@
         </el-tab-pane>
 
         <el-tab-pane :label="$t('container.logs')" name="logs">
-          <div class="logs-container">
-            <div class="logs-toolbar">
-              <el-button size="small" @click="refreshLogs">
-                <RefreshCw :size="14" class="mr-2" />
-                {{ $t('common.refresh') }}
-              </el-button>
-              <el-button size="small" @click="toggleFollowLogs" :type="followingLogs ? 'danger' : 'success'">
-                <component :is="followingLogs ? CirclePause : CirclePlay" :size="14" class="mr-2" />
-                {{ followingLogs ? $t('container.stopFollow') : $t('container.follow') }}
-              </el-button>
-              <el-button size="small" @click="clearLogs">
-                <Trash :size="14" class="mr-2" />
-                {{ $t('container.clear') }}
-              </el-button>
-              <!-- 下拉选择出发refreshLogs -->
-              <el-select v-model="logTail" size="small" style="width: 100px;" @change="refreshLogs">
-                <el-option :label="'10' + $t('common.lines')" value="10" />
-                <el-option :label="'50' + $t('common.lines')" value="50" />
-                <el-option :label="'100' + $t('common.lines')" value="100" />
-                <el-option :label="'200' + $t('common.lines')" value="200" />
-                <el-option :label="'500' + $t('common.lines')" value="500" />
-                <el-option :label="$t('common.all')" value="all" />
-              </el-select>
-            </div>
-            <div class="logs-content" ref="logsContainer">
-              <pre v-if="containerLogs" class="logs-text">{{ containerLogs }}</pre>
-              <div v-else class="no-logs">{{ $t('container.noLogs') }}</div>
-            </div>
-          </div>
+            <LogViewer
+              :logs="logs"
+              :loading="logsLoading"
+              :following="followingLogs"
+              v-model:tail="logTail"
+              :is-compose="false"
+              max-height="400px"
+              @refresh="fetchLogs"
+              @toggle-follow="toggleFollowLogs"
+              @clear="clearLogs"
+            />
         </el-tab-pane>
 
         <el-tab-pane :label="$t('container.stats')" name="stats">
@@ -480,13 +550,17 @@ import {
   getImageInspect
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, RefreshCw, Play, Square, RotateCw, Trash2, Plug, X, Trash, CirclePlay, CirclePause } from 'lucide-vue-next'
+import { Plus, RefreshCw, Play, Square, RotateCw, Trash2, Plug, X, Trash, CirclePlay, CirclePause, MoreHorizontal, TerminalSquare, FileText, Search } from 'lucide-vue-next'
+import LogViewer from '@/components/LogViewer.vue'
+import { useLogStream } from '@/composables/useLogStream.js'
 import { t as $t } from '@/utils/i18n'
 
 const dockerStore = useDockerStore()
 
 // 响应式数据
 const loading = ref(false)
+const filterStatus = ref('')
+const searchKeyword = ref('')
 const creating = ref(false)
 const showCreateDialog = ref(false)
 const availableImages = ref([])
@@ -495,7 +569,6 @@ const activeDetailsTab = ref('info')
 const selectedContainers = ref([])
 const selectedContainer = ref(null)
 const containerDetails = ref(null)
-const containerLogs = ref('')
 const containerStats = ref({})
 // 监控数据序列（初始一条）
 const cpuSeries = ref([])
@@ -518,10 +591,23 @@ const memChartOption = computed(() => ({
   series: [{ type: 'line', name: 'Memory', showSymbol: false, data: memSeries.value }]
 }))
 const statsTimer = ref(null)
-const followingLogs = ref(false)
-const logTail = ref('100')
-const logsContainer = ref(null)
-const logWebSocket = ref(null)
+
+const { 
+  logs, 
+  loading: logsLoading, 
+  following: followingLogs, 
+  tail: logTail,
+  fetchLogs, 
+  clearLogs, 
+  toggleFollow: toggleFollowLogs,
+  stopFollowing: stopFollowingLogs,
+  startFollowing: startFollowingLogs
+} = useLogStream({
+  fetchFn: (tail) => selectedContainer.value ? getContainerLogs(selectedContainer.value.id, tail) : Promise.reject('No container'),
+  streamFn: (onMsg, onError, onClose) => selectedContainer.value ? streamContainerLogs(selectedContainer.value.id, onMsg, onError, onClose) : null,
+  isCompose: false
+})
+
 const terminalConnected = ref(false)
 const terminalWebSocket = ref(null)
 const terminalContainer = ref(null)
@@ -530,6 +616,8 @@ let xterm = null
 let fitAddon = null
 let linksAddon = null
 let unicodeAddon = null
+
+// ... existing definitions ...
 
 // 创建容器表单
 const createForm = ref({
@@ -543,6 +631,25 @@ const createForm = ref({
   command: '',
   workingDir: ''
 })
+
+const handleCommand = (command, container) => {
+  switch (command) {
+    case 'terminal':
+      showContainerDetails(container)
+      activeDetailsTab.value = 'terminal'
+      break
+    case 'logs':
+      showContainerDetails(container)
+      activeDetailsTab.value = 'logs'
+      break
+    case 'restart':
+      restartContainer(container)
+      break
+    case 'delete':
+      deleteContainer(container)
+      break
+  }
+}
 
 const createFormRef = ref()
 
@@ -592,7 +699,10 @@ const containers = computed(() => dockerStore.containers)
 const refreshContainers = async () => {
   loading.value = true
   try {
-    await dockerStore.fetchContainers()
+    const params = {}
+    if (filterStatus.value) params.status = filterStatus.value
+    if (searchKeyword.value) params.name = searchKeyword.value
+    await dockerStore.fetchContainers(params)
   } finally {
     loading.value = false
   }
@@ -618,6 +728,38 @@ const loadAvailableImages = async () => {
     ElMessage.error($t('common.operationFailed'))
     availableImages.value = []
   }
+}
+
+const formatImageName = (fullImage) => {
+  if (!fullImage) return '-'
+  const parts = fullImage.split(':')
+  const repo = parts[0]
+  // Get the last part of the repo path (e.g. library/ubuntu -> ubuntu)
+  // const name = repo.split('/').pop() 
+  // User might prefer full repo name if short, but let's keep it clean
+  // If it's a long url like ghcr.io/xxx/yyy/zzz, maybe just show zzz?
+  // Let's stick to full repo name for now but truncated via CSS, 
+  // or maybe better: split by slash and take last 2 parts if length > 2
+  return repo
+}
+
+const formatImageTag = (fullImage) => {
+  if (!fullImage) return 'latest'
+  const parts = fullImage.split(':')
+  return parts.length > 1 ? parts[1] : 'latest'
+}
+
+const formatFromNow = (timestamp) => {
+  if (!timestamp) return '-'
+  const date = new Date(timestamp * 1000) // container.Created is unix timestamp seconds
+  const now = new Date()
+  const diff = (now - date) / 1000
+
+  if (diff < 60) return 'Just now'
+  if (diff < 3600) return `${Math.floor(diff / 60)} mins ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`
+  if (diff < 604800) return `${Math.floor(diff / 86400)} days ago`
+  return fmtTime(date)
 }
 
 const handleSelectionChange = (selection) => {
@@ -817,88 +959,7 @@ const showContainerDetails = async (container) => {
   }
 }
 
-const refreshLogs = async () => {
-  if (!selectedContainer.value) return
-
-  try {
-    // 拉取历史日志
-    const res = await getContainerLogs(selectedContainer.value.id, logTail.value)
-    const logsList = res.data.data.logs
-    containerLogs.value = logsList.join('\n') || ''
-    // 自动滚动到底部
-    nextTick(() => {
-      if (logsContainer.value) {
-        logsContainer.value.scrollTop = logsContainer.value.scrollHeight
-      }
-    })
-  } catch (error) {
-    console.error('Failed to load logs:', error)
-    containerLogs.value = $t('common.operationFailed')
-  }
-}
-
-const toggleFollowLogs = () => {
-  if (followingLogs.value) {
-    stopFollowingLogs()
-  } else {
-    startFollowingLogs()
-  }
-}
-
-const startFollowingLogs = () => {
-  if (!selectedContainer.value) return
-
-  followingLogs.value = true
-
-  // 添加日志行的函数
-  const appendLog = (line) => {
-    containerLogs.value += line + '\n'
-    // 自动滚动到底部
-    nextTick(() => {
-      if (logsContainer.value) {
-        logsContainer.value.scrollTop = logsContainer.value.scrollHeight
-      }
-    })
-  }
-
-  // 开启实时日志
-  const ws = streamContainerLogs(
-    selectedContainer.value.id,
-    (msg) => {
-      if (msg.type === 'append') {
-        appendLog(msg.line)
-      } else if (msg.type === 'end') {
-        console.log('日志结束')
-      } else if (msg.type === 'error') {
-        console.error('日志错误:', msg.message)
-        ElMessage.error(`日志流错误: ${msg.message}`)
-      }
-    },
-    (err) => {
-      console.error('WebSocket error', err)
-      ElMessage.error($t('error.networkError'))
-      stopFollowingLogs()
-    },
-    () => {
-      console.log('WebSocket closed')
-      followingLogs.value = false
-    }
-  )
-
-  logWebSocket.value = ws
-}
-
-const stopFollowingLogs = () => {
-  followingLogs.value = false
-  if (logWebSocket.value) {
-    logWebSocket.value.close()
-    logWebSocket.value = null
-  }
-}
-
-const clearLogs = () => {
-  containerLogs.value = ''
-}
+// Logs logic handled by useLogStream composable
 
 const refreshStats = async () => {
   if (!selectedContainer.value) return
@@ -1154,7 +1215,8 @@ const cleanupOnClose = () => {
   // 停止统计轮询
   stopStatsPolling()
   // 清空数据
-  containerLogs.value = ''
+  // 清空数据
+  clearLogs()
   containerStats.value = {}
   containerDetails.value = null
   timeSeries.value = []

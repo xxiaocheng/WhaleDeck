@@ -7,6 +7,7 @@ import (
 
 	"whale-deck/backend/model"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 )
@@ -213,5 +214,86 @@ func (s *OverviewService) GetSystemInfo(ctx context.Context) (model.SystemInfo, 
 		Registry:       info.IndexServerAddress,
 		Driver:         info.Driver,
 		Plugins:        info.Plugins.Volume,
+	}, nil
+}
+
+// GetDiskUsage 获取 Docker 磁盘使用情况 (docker system df)
+func (s *OverviewService) GetDiskUsage(ctx context.Context) (model.DiskUsage, error) {
+	diskUsage, err := s.dockerClient.DiskUsage(ctx, types.DiskUsageOptions{})
+	if err != nil {
+		return model.DiskUsage{}, err
+	}
+
+	// 计算镜像使用情况
+	var imagesCount, imagesActive int
+	var imagesSize, imagesReclaimable int64
+	for _, img := range diskUsage.Images {
+		imagesCount++
+		imagesSize += img.Size
+		if img.Containers > 0 {
+			imagesActive++
+		} else {
+			imagesReclaimable += img.Size
+		}
+	}
+
+	// 计算容器使用情况
+	var containersCount, containersRunning int
+	var containersSize int64
+	for _, cont := range diskUsage.Containers {
+		containersCount++
+		containersSize += cont.SizeRw
+		if cont.State == "running" {
+			containersRunning++
+		}
+	}
+
+	// 计算卷使用情况
+	var volumesCount, volumesActive int
+	var volumesSize, volumesReclaimable int64
+	for _, vol := range diskUsage.Volumes {
+		volumesCount++
+		volumesSize += vol.UsageData.Size
+		if vol.UsageData.RefCount > 0 {
+			volumesActive++
+		} else {
+			volumesReclaimable += vol.UsageData.Size
+		}
+	}
+
+	// 计算构建缓存使用情况
+	var buildCacheSize, buildCacheReclaimable int64
+	for _, cache := range diskUsage.BuildCache {
+		buildCacheSize += cache.Size
+		if !cache.InUse {
+			buildCacheReclaimable += cache.Size
+		}
+	}
+
+	return model.DiskUsage{
+		Images: model.DiskUsageItem{
+			TotalCount:  imagesCount,
+			ActiveCount: imagesActive,
+			Size:        imagesSize,
+			Reclaimable: imagesReclaimable,
+		},
+		Containers: model.DiskUsageItem{
+			TotalCount:  containersCount,
+			ActiveCount: containersRunning,
+			Size:        containersSize,
+			Reclaimable: 0, // 容器都可能包含数据
+		},
+		Volumes: model.DiskUsageItem{
+			TotalCount:  volumesCount,
+			ActiveCount: volumesActive,
+			Size:        volumesSize,
+			Reclaimable: volumesReclaimable,
+		},
+		BuildCache: model.DiskUsageItem{
+			TotalCount:  len(diskUsage.BuildCache),
+			ActiveCount: 0,
+			Size:        buildCacheSize,
+			Reclaimable: buildCacheReclaimable,
+		},
 	}, nil
 }

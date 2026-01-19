@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -14,7 +16,9 @@ import (
 	"whale-deck/backend/model"
 	"whale-deck/backend/utils"
 
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/registry"
 )
 
 // ImageService 镜像服务
@@ -46,6 +50,9 @@ func NewImageService(dockerClient *DockerClient) *ImageService {
 		updateTasks:     make(map[string]*ImageUpdateTask),
 		stopUpdateCheck: make(chan struct{}),
 	}
+
+	// 加载持久化的更新状态
+	service.loadUpdateStatus()
 
 	// 启动定期更新检查
 	service.StartPeriodicUpdateCheck(30 * time.Minute) // 每30分钟检查一次
@@ -88,7 +95,7 @@ type ImageUpdateTask struct {
 	Status            string     `json:"status"`            // updating | success | failed | timeout
 	Message           string     `json:"message"`           // 状态消息
 	Progress          int        `json:"progress"`          // 进度 0-100
-	RestartContainers bool       `json:"restartContainers"` // 是否重启容器
+
 	StartedAt         time.Time  `json:"startedAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
 	CompletedAt       *time.Time `json:"completedAt,omitempty"`
@@ -117,9 +124,28 @@ const (
 
 var TaskIDPrefix = "pull-"
 
+type ListImagesFilter struct {
+	Names []string
+}
+
 // ListImages 获取镜像列表
-func (s *ImageService) ListImages(ctx context.Context) ([]model.ImageInfo, error) {
-	images, err := s.dockerClient.ImageList(ctx, image.ListOptions{})
+func (s *ImageService) ListImages(ctx context.Context, f *ListImagesFilter) ([]model.ImageInfo, error) {
+	opts := image.ListOptions{}
+	if f != nil && len(f.Names) > 0 {
+		fs := filters.NewArgs()
+		for _, name := range f.Names {
+			if name != "" {
+				// 为 reference filter 添加通配符以支持模糊搜索
+				if !strings.Contains(name, "*") {
+					name = "*" + name + "*"
+				}
+				fs.Add("reference", name)
+			}
+		}
+		opts.Filters = fs
+	}
+
+	images, err := s.dockerClient.ImageList(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +155,21 @@ func (s *ImageService) ListImages(ctx context.Context) ([]model.ImageInfo, error
 	// 合并处于拉取中的任务（这些可能尚未出现在 ImageList 中）
 	s.pullsMu.RLock()
 	for _, task := range s.pulls {
+		// 简单的名称过滤
+		if f != nil && len(f.Names) > 0 {
+			matched := false
+			for _, name := range f.Names {
+				cleanName := strings.ReplaceAll(name, "*", "")
+				if strings.Contains(task.Image, cleanName) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+
 		if task.Status == PullingStatus || task.Status == FailedStatus {
 			status := ImageStatusPulling
 			if task.Status == FailedStatus {
@@ -308,7 +349,6 @@ func (s *ImageService) UpdateImage(ctx context.Context, imageID string, req mode
 		Status:            UpdatingStatus,
 		Message:           "开始更新镜像",
 		Progress:          0,
-		RestartContainers: req.RestartContainers,
 		StartedAt:         time.Now(),
 		UpdatedAt:         time.Now(),
 	}
@@ -333,7 +373,7 @@ func (s *ImageService) UpdateImage(ctx context.Context, imageID string, req mode
 	s.updateStatusMu.Unlock()
 
 	// 在后台执行更新
-	go s.performImageUpdate(ctx, taskID)
+	go s.performImageUpdate(context.Background(), taskID)
 
 	// 检查是否需要立即返回（超时处理）
 	select {
@@ -535,14 +575,16 @@ func (s *ImageService) checkAllImagesUpdate() {
 				checkCtx, checkCancel := context.WithTimeout(context.Background(), 1*time.Minute)
 				defer checkCancel()
 
-				hasUpdate, err := s.CheckImageUpdate(checkCtx, imageID, repoTag)
+				hasUpdate, currentDigest, latestDigest, err := s.CheckImageUpdate(checkCtx, imageID, repoTag)
 
 				s.updateStatusMu.Lock()
 				status := &ImageUpdateStatus{
-					ImageID:     imageID,
-					RepoTag:     repoTag,
-					HasUpdate:   hasUpdate,
-					LastChecked: time.Now(),
+					ImageID:       imageID,
+					RepoTag:       repoTag,
+					HasUpdate:     hasUpdate,
+					CurrentDigest: currentDigest,
+					LatestDigest:  latestDigest,
+					LastChecked:   time.Now(),
 				}
 
 				if err != nil {
@@ -564,27 +606,29 @@ func (s *ImageService) checkAllImagesUpdate() {
 		wg.Wait()
 		close(done)
 	}()
-
 	select {
 	case <-done:
 		utils.Logger.Info("All image update checks completed")
 	case <-time.After(10 * time.Minute):
 		utils.Logger.Warn("Image update check timeout, some checks may still be running")
 	}
+
+	// 保存更新状态到文件
+	s.saveUpdateStatus()
 }
 
 // CheckImageUpdate 检查指定镜像是否有更新
-func (s *ImageService) CheckImageUpdate(ctx context.Context, imageID, repoTag string) (bool, error) {
+func (s *ImageService) CheckImageUpdate(ctx context.Context, imageID, repoTag string) (bool, string, string, error) {
 	// 获取本地镜像信息
 	localInspect, err := s.dockerClient.ImageInspect(ctx, imageID)
 	if err != nil {
-		return false, fmt.Errorf("failed to inspect local image: %w", err)
+		return false, "", "", fmt.Errorf("failed to inspect local image: %w", err)
 	}
 
 	// 解析镜像名称和标签
 	parts := strings.Split(repoTag, ":")
 	if len(parts) != 2 {
-		return false, fmt.Errorf("invalid repo tag format: %s", repoTag)
+		return false, "", "", fmt.Errorf("invalid repo tag format: %s", repoTag)
 	}
 
 	imageName := parts[0]
@@ -593,7 +637,7 @@ func (s *ImageService) CheckImageUpdate(ctx context.Context, imageID, repoTag st
 	// 获取远程镜像的 manifest 信息
 	remoteDigest, err := s.getRemoteImageDigest(ctx, imageName, tag)
 	if err != nil {
-		return false, fmt.Errorf("failed to get remote image digest: %w", err)
+		return false, "", "", fmt.Errorf("failed to get remote image digest: %w", err)
 	}
 
 	// 比较本地和远程的 digest
@@ -616,15 +660,8 @@ func (s *ImageService) CheckImageUpdate(ctx context.Context, imageID, repoTag st
 		localDigest = localInspect.ID
 	}
 
-	// 更新状态中的 digest 信息
-	s.updateStatusMu.Lock()
-	if status, exists := s.updateStatus[imageID]; exists {
-		status.CurrentDigest = localDigest
-		status.LatestDigest = remoteDigest
-	}
-	s.updateStatusMu.Unlock()
-
-	return localDigest != remoteDigest, nil
+	// 注意：这里不再直接更新 map，而是返回结果
+	return localDigest != remoteDigest, localDigest, remoteDigest, nil
 }
 
 // getRemoteImageDigest 获取远程镜像的 digest
@@ -745,13 +782,15 @@ func (s *ImageService) ForceCheckImageUpdate(ctx context.Context, imageID string
 		return nil, fmt.Errorf("image has no valid repo tag")
 	}
 
-	hasUpdate, err := s.CheckImageUpdate(ctx, imageID, repoTag)
+	hasUpdate, currentDigest, latestDigest, err := s.CheckImageUpdate(ctx, imageID, repoTag)
 
 	status := &ImageUpdateStatus{
-		ImageID:     imageID,
-		RepoTag:     repoTag,
-		HasUpdate:   hasUpdate,
-		LastChecked: time.Now(),
+		ImageID:       imageID,
+		RepoTag:       repoTag,
+		HasUpdate:     hasUpdate,
+		CurrentDigest: currentDigest,
+		LatestDigest:  latestDigest,
+		LastChecked:   time.Now(),
 	}
 
 	if err != nil {
@@ -762,6 +801,9 @@ func (s *ImageService) ForceCheckImageUpdate(ctx context.Context, imageID string
 	s.updateStatusMu.Lock()
 	s.updateStatus[imageID] = status
 	s.updateStatusMu.Unlock()
+
+	// 保存更新状态
+	s.saveUpdateStatus()
 
 	return status, err
 }
@@ -797,6 +839,8 @@ func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
 			}
 		}
 		s.updateStatusMu.Unlock()
+		// 保存状态
+		s.saveUpdateStatus()
 	}()
 
 	// 更新任务状态
@@ -842,13 +886,11 @@ func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
 
 	s.updateTaskStatus(taskID, UpdatingStatus, "镜像拉取完成", 90)
 
-	// 如果需要重启容器
-	if task.RestartContainers {
-		err := s.restartContainersUsingImage(ctx, task.ImageID, task.RepoTag)
-		if err != nil {
-			s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("重启容器失败: %v", err), 90)
-			return
-		}
+	// 重建容器 (Recreate)
+	err = s.recreateContainersUsingImage(ctx, task.ImageID, task.RepoTag)
+	if err != nil {
+		s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("重建容器失败: %v", err), 90)
+		return
 	}
 
 	// 完成
@@ -864,14 +906,14 @@ func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
 	s.updateTasksMu.Unlock()
 }
 
-// restartContainersUsingImage 重启使用指定镜像的容器
-func (s *ImageService) restartContainersUsingImage(ctx context.Context, imageID, repoTag string) error {
+// recreateContainersUsingImage 重建使用指定镜像的容器
+func (s *ImageService) recreateContainersUsingImage(ctx context.Context, imageID, repoTag string) error {
 	if s.containerService == nil {
-		utils.Logger.Warn("容器服务未设置，跳过容器重启")
+		utils.Logger.Warn("容器服务未设置，跳过容器重建")
 		return nil
 	}
 
-	utils.Logger.Infof("开始重启使用镜像 %s (%s) 的容器", repoTag, imageID)
+	utils.Logger.Infof("开始重建使用镜像 %s (%s) 的容器", repoTag, imageID)
 
 	// 获取所有容器
 	containers, err := s.containerService.ListContainers(ctx, &ListContainersFilter{Statuses: []string{"running"}})
@@ -885,36 +927,38 @@ func (s *ImageService) restartContainersUsingImage(ctx context.Context, imageID,
 	for _, container := range containers {
 		// 检查容器使用的镜像是否匹配
 		if container.Image == repoTag || strings.Contains(container.Image, imageID[:12]) {
-			// 只重启运行中的容器
+			// 只重建运行中的容器
 			if container.State == "running" {
 				containersToRestart = append(containersToRestart, container.ID)
-				utils.Logger.Infof("找到需要重启的容器: %s (%s)", container.Name, container.ID)
+				utils.Logger.Infof("找到需要重建的容器: %s (%s)", container.Name, container.ID)
 			}
 		}
 	}
 
 	if len(containersToRestart) == 0 {
-		utils.Logger.Info("没有找到需要重启的容器")
+		utils.Logger.Info("没有找到需要重建的容器")
 		return nil
 	}
 
-	// 重启容器
+	// 重建容器
 	var errors []string
 	for _, containerID := range containersToRestart {
-		if err := s.containerService.RestartContainer(ctx, containerID, 10); err != nil {
-			errorMsg := fmt.Sprintf("重启容器 %s 失败: %v", containerID, err)
+		// 使用 RecreateContainer 代替 Restart
+		// 传入 repoTag 作为新镜像，确保使用最新的镜像 ID
+		if err := s.containerService.RecreateContainer(ctx, containerID, repoTag); err != nil {
+			errorMsg := fmt.Sprintf("重建容器 %s 失败: %v", containerID, err)
 			utils.Logger.Error(errorMsg)
 			errors = append(errors, errorMsg)
 		} else {
-			utils.Logger.Infof("成功重启容器: %s", containerID)
+			utils.Logger.Infof("成功重建容器: %s", containerID)
 		}
 	}
 
 	if len(errors) > 0 {
-		return fmt.Errorf("部分容器重启失败: %s", strings.Join(errors, "; "))
+		return fmt.Errorf("部分容器重建失败: %s", strings.Join(errors, "; "))
 	}
 
-	utils.Logger.Infof("成功重启了 %d 个容器", len(containersToRestart))
+	utils.Logger.Infof("成功重建了 %d 个容器", len(containersToRestart))
 	return nil
 }
 
@@ -960,7 +1004,6 @@ func (s *ImageService) getUpdateTask(taskID string) *ImageUpdateTask {
 		Status:            task.Status,
 		Message:           task.Message,
 		Progress:          task.Progress,
-		RestartContainers: task.RestartContainers,
 		StartedAt:         task.StartedAt,
 		UpdatedAt:         task.UpdatedAt,
 		CompletedAt:       task.CompletedAt,
@@ -1002,3 +1045,113 @@ func (s *ImageService) GetUpdateTask(taskID string) (*ImageUpdateTask, bool) {
 	task := s.getUpdateTask(taskID)
 	return task, task != nil
 }
+
+// TagImage 为镜像添加标签
+func (s *ImageService) TagImage(ctx context.Context, imageID, repo, tag string) error {
+	// 构建完整的标签引用
+	tagRef := fmt.Sprintf("%s:%s", repo, tag)
+	return s.dockerClient.ImageTag(ctx, imageID, tagRef)
+}
+
+// GetImageHistory 获取镜像层历史
+func (s *ImageService) GetImageHistory(ctx context.Context, imageID string) ([]model.ImageHistoryItem, error) {
+	history, err := s.dockerClient.ImageHistory(ctx, imageID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get image history: %w", err)
+	}
+
+	var result []model.ImageHistoryItem
+	for _, h := range history {
+		item := model.ImageHistoryItem{
+			ID:        h.ID,
+			CreatedAt: time.Unix(h.Created, 0),
+			CreatedBy: h.CreatedBy,
+			Size:      h.Size,
+			Comment:   h.Comment,
+			Tags:      h.Tags,
+		}
+		result = append(result, item)
+	}
+
+	return result, nil
+}
+
+// SearchImages 在 Docker Hub 搜索镜像
+func (s *ImageService) SearchImages(ctx context.Context, term string, limit int) ([]model.SearchResult, error) {
+	searchResults, err := s.dockerClient.ImageSearch(ctx, term, registry.SearchOptions{
+		Limit: limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to search images: %w", err)
+	}
+
+	var result []model.SearchResult
+	for _, r := range searchResults {
+		result = append(result, model.SearchResult{
+			Name:        r.Name,
+			Description: r.Description,
+			StarCount:   r.StarCount,
+			IsOfficial:  r.IsOfficial,
+			IsAutomated: r.IsAutomated,
+		})
+	}
+
+	return result, nil
+}
+
+// PruneImages 清理悬空镜像
+func (s *ImageService) PruneImages(ctx context.Context) (image.PruneReport, error) {
+	return s.dockerClient.ImagesPrune(ctx, filters.Args{})
+}
+// loadUpdateStatus 从文件加载镜像更新状态
+func (s *ImageService) loadUpdateStatus() {
+	file := filepath.Join("data", "image_status.json")
+	if _, err := os.Stat(file); os.IsNotExist(err) {
+		return
+	}
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		utils.Logger.Errorf("Failed to read image status file: %v", err)
+		return
+	}
+
+	var statuses map[string]*ImageUpdateStatus
+	if err := json.Unmarshal(data, &statuses); err != nil {
+		utils.Logger.Errorf("Failed to unmarshal image status: %v", err)
+		return
+	}
+
+	s.updateStatusMu.Lock()
+	defer s.updateStatusMu.Unlock()
+
+	// 重置 IsUpdating 状态并加载
+	for k, v := range statuses {
+		v.IsUpdating = false
+		s.updateStatus[k] = v
+	}
+}
+
+// saveUpdateStatus 保存镜像更新状态到文件
+func (s *ImageService) saveUpdateStatus() {
+	s.updateStatusMu.RLock()
+	defer s.updateStatusMu.RUnlock()
+
+	// 确保 data 目录存在
+	if err := os.MkdirAll("data", 0755); err != nil {
+		utils.Logger.Errorf("Failed to create data dir: %v", err)
+		return
+	}
+
+	file := filepath.Join("data", "image_status.json")
+	data, err := json.MarshalIndent(s.updateStatus, "", "  ")
+	if err != nil {
+		utils.Logger.Errorf("Failed to marshal image status: %v", err)
+		return
+	}
+
+	if err := os.WriteFile(file, data, 0644); err != nil {
+		utils.Logger.Errorf("Failed to save image status: %v", err)
+	}
+}
+

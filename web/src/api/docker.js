@@ -11,8 +11,9 @@ export const getSystemInfo = () => {
 }
 
 // 容器 API
-export const getContainers = () => {
-  return api.get('/containers')
+// 容器 API
+export const getContainers = (params) => {
+  return api.get('/containers', { params })
 }
 
 export const getContainer = (id) => {
@@ -41,6 +42,23 @@ export const restartContainer = (id, timeout = 10) => {
 
 export const deleteContainer = (id, force = false) => {
   return api.delete(`/containers/${id}?force=${force}`)
+}
+
+// 批量容器操作
+export const batchStartContainers = (containerIds) => {
+  return api.post('/containers/batch/start', { containerIds })
+}
+
+export const batchStopContainers = (containerIds) => {
+  return api.post('/containers/batch/stop', { containerIds })
+}
+
+export const batchRestartContainers = (containerIds) => {
+  return api.post('/containers/batch/restart', { containerIds })
+}
+
+export const batchDeleteContainers = (containerIds, force = false) => {
+  return api.post('/containers/batch/delete', { containerIds, force })
 }
 
 export const getContainerLogs = (id, tail = 100) => {
@@ -83,6 +101,30 @@ export const streamContainerLogs = (containerId, onMessage, onError, onClose) =>
   return ws
 }
 
+export const streamProjectLogs = (projectName, onMessage, onError, onClose) => {
+  const wsBase = `ws://${window.location.host}`
+  const ws = new WebSocket(`${wsBase}/api/v1/composes/${projectName}/logs/stream`)
+
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data)
+      if (onMessage) onMessage(msg)
+    } catch (error) {
+      if (onError) onError(error)
+    }
+  }
+
+  ws.onerror = (error) => {
+    if (onError) onError(error)
+  }
+
+  ws.onclose = (event) => {
+    if (onClose) onClose(event)
+  }
+
+  return ws
+}
+
 
 
 export const getContainerStats = (id) => {
@@ -90,8 +132,8 @@ export const getContainerStats = (id) => {
 }
 
 // 镜像 API
-export const getImages = () => {
-  return api.get('/images')
+export const getImages = (params) => {
+  return api.get('/images', { params })
 }
 
 export const getImageInspect = (id) => {
@@ -130,6 +172,19 @@ export const getUpdatableImagesCount = () => {
   return api.get('/images/updatable-images-count')
 }
 
+// 新增：镜像标签、历史、搜索
+export const tagImage = (id, repo, tag) => {
+  return api.post(`/images/${id}/tag`, { repo, tag })
+}
+
+export const getImageHistory = (id) => {
+  return api.get(`/images/${id}/history`)
+}
+
+export const searchImages = (term, limit = 25) => {
+  return api.get(`/images/search?term=${encodeURIComponent(term)}&limit=${limit}`)
+}
+
 // composes API
 export const getProjects = () => {
   return api.get('/composes')
@@ -159,9 +214,26 @@ export const deleteProject = (name) => {
   return api.delete(`/composes/${name}`)
 }
 
+// 新增：Compose 编辑、扩展、日志
+export const updateProject = (name, composeFile, envContent = '', recreate = false) => {
+  return api.put(`/composes/${name}`, { composeFile, envContent, recreate })
+}
+
+export const scaleProject = (name, service, replicas) => {
+  return api.post(`/composes/${name}/scale`, { service, replicas })
+}
+
+export const getProjectLogs = (name, tail = 100) => {
+  return api.get(`/composes/${name}/logs?tail=${tail}`)
+}
+
 // 网络 API
-export const getNetworks = () => {
-  return api.get('/networks')
+export const getNetworks = (params) => {
+  return api.get('/networks', { params })
+}
+
+export const getNetwork = (id) => {
+  return api.get(`/networks/${id}`)
 }
 
 export const createNetwork = (data) => {
@@ -172,9 +244,25 @@ export const deleteNetwork = (id) => {
   return api.delete(`/networks/${id}`)
 }
 
+// 新增：网络容器连接/断开
+export const connectContainerToNetwork = (networkId, containerId, options = {}) => {
+  return api.post(`/networks/${networkId}/connect`, {
+    containerId,
+    ...options
+  })
+}
+
+export const disconnectContainerFromNetwork = (networkId, containerId, force = false) => {
+  return api.post(`/networks/${networkId}/disconnect`, { containerId, force })
+}
+
 // 数据卷 API
-export const getVolumes = () => {
-  return api.get('/volumes')
+export const getVolumes = (params) => {
+  return api.get('/volumes', { params })
+}
+
+export const getVolume = (name) => {
+  return api.get(`/volumes/${name}`)
 }
 
 export const createVolume = (data) => {
@@ -183,6 +271,11 @@ export const createVolume = (data) => {
 
 export const deleteVolume = (name, force = false) => {
   return api.delete(`/volumes/${name}?force=${force}`)
+}
+
+// 新增：清理未使用卷
+export const pruneVolumes = () => {
+  return api.post('/volumes/prune')
 }
 
 // 镜像源 API
@@ -200,4 +293,25 @@ export const updateRegistry = (id, data) => {
 
 export const deleteRegistry = (id) => {
   return api.delete(`/registries/${id}`)
+}
+
+// 系统清理 API (docker system prune)
+export const getDiskUsage = () => {
+  return api.get('/system/disk-usage')
+}
+
+export const pruneAll = (volumes = false) => {
+  return api.post(`/system/prune?volumes=${volumes}`)
+}
+
+export const pruneImages = () => {
+  return api.post('/system/prune/images')
+}
+
+export const pruneContainers = () => {
+  return api.post('/system/prune/containers')
+}
+
+export const pruneNetworks = () => {
+  return api.post('/system/prune/networks')
 }

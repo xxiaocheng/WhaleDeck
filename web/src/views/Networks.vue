@@ -1,37 +1,112 @@
 <template>
   <div class="networks">
-    <div class="toolbar">
-      <el-button type="primary" @click="showCreateDialog = true">
-        <el-icon><Plus /></el-icon>
-        {{ $t('network.create') }}
-      </el-button>
-      <el-button @click="refreshNetworks" :loading="loading">
-        <el-icon><Refresh /></el-icon>
-        {{ $t('common.refresh') }}
-      </el-button>
+    <div class="toolbar flex items-center justify-between mb-6">
+      <div class="flex gap-3">
+        <el-button type="primary" class="!rounded-lg !h-10" @click="showCreateDialog = true">
+          <Plus :size="18" class="mr-2" />
+          {{ $t('network.create') }}
+        </el-button>
+        <el-button class="!rounded-lg !h-10" @click="refreshNetworks" :loading="loading">
+          <RefreshCw :size="16" class="mr-2" :class="{'animate-spin': loading}" />
+          {{ $t('common.refresh') }}
+        </el-button>
+      </div>
+      <div class="flex items-center gap-3">
+         <el-input 
+          v-model="searchKeyword" 
+          :placeholder="$t('common.search')" 
+          class="!w-64"
+          clearable
+          @clear="refreshNetworks"
+          @keyup.enter="refreshNetworks"
+        >
+          <template #prefix>
+            <Search :size="14" class="text-gray-400" />
+          </template>
+        </el-input>
+      </div>
     </div>
 
-    <el-card>
-      <el-table :data="networks" v-loading="loading" style="width: 100%">
-        <el-table-column :label="$t('network.name')" prop="name" min-width="200" />
-        <el-table-column label="ID" prop="id" width="120" />
-        <el-table-column :label="$t('network.driver')" prop="driver" width="100" />
-        <el-table-column :label="$t('network.scope')" prop="scope" width="100" />
-        <el-table-column :label="$t('network.createdAt')" width="200">
+    <el-card shadow="never" class="!border-gray-100 !rounded-xl overflow-hidden shadow-apple-sm">
+      <el-table :data="networks" v-loading="loading" style="width: 100%" :header-cell-style="{ background: '#F5F5F7', color: '#86868B', fontWeight: '600' }">
+        <el-table-column :label="$t('network.name')" min-width="240">
           <template #default="scope">
-            {{ formatTime(scope.row.created) }}
+             <div class="flex flex-col gap-1">
+                <span class="font-medium text-gray-900">{{ scope.row.name }}</span>
+                <span class="text-xs font-mono text-gray-400 bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100 w-fit select-all">
+                   {{ scope.row.id.substring(0, 12) }}
+                </span>
+             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('common.actions')" width="120" fixed="right">
+        
+        <el-table-column :label="$t('network.driver')" width="140">
+           <template #default="scope">
+              <div class="flex items-center gap-2">
+                 <Settings2 :size="14" class="text-gray-400" />
+                 <span class="text-sm font-medium text-gray-700">{{ scope.row.driver }}</span>
+              </div>
+           </template>
+        </el-table-column>
+
+        <el-table-column :label="$t('network.subnet')" min-width="160">
+           <template #default="scope">
+              <div v-if="scope.row.ipam?.Config?.length" class="flex flex-col gap-1">
+                 <span v-for="(config, idx) in scope.row.ipam.Config" :key="idx" class="text-xs font-mono text-gray-600 bg-gray-50 px-1.5 py-0.5 rounded w-fit">
+                    {{ config.Subnet }}
+                 </span>
+              </div>
+              <span v-else class="text-gray-400">-</span>
+           </template>
+        </el-table-column>
+
+        <el-table-column :label="$t('network.gateway')" min-width="140">
+           <template #default="scope">
+              <div v-if="scope.row.ipam?.Config?.length" class="flex flex-col gap-1">
+                 <span v-for="(config, idx) in scope.row.ipam.Config" :key="idx" class="text-sm text-gray-600">
+                    {{ config.Gateway || '-' }}
+                 </span>
+              </div>
+              <span v-else class="text-gray-400">-</span>
+           </template>
+        </el-table-column>
+        
+        <el-table-column :label="$t('network.containers')" width="100" align="center">
+           <template #default="scope">
+              <el-tag :type="scope.row.containersCount > 0 ? 'success' : 'info'" effect="light" size="small" class="font-mono">
+                 {{ scope.row.containersCount }}
+              </el-tag>
+           </template>
+        </el-table-column>
+
+        <el-table-column :label="$t('network.scope')" width="120">
+           <template #default="scope">
+              <el-tag size="small" effect="plain" type="info" class="capitalize">{{ scope.row.scope }}</el-tag>
+           </template>
+        </el-table-column>
+
+        <el-table-column :label="$t('network.createdAt')" width="200">
           <template #default="scope">
-            <el-button
-              type="danger"
-              size="small"
-              @click="deleteNetwork(scope.row)"
-              :disabled="['bridge', 'host', 'none'].includes(scope.row.name)"
-            >
-              {{ $t('common.delete') }}
-            </el-button>
+            <el-tooltip :content="formatTime(scope.row.created, { format: { dateStyle: 'medium', timeStyle: 'medium' } })">
+               <span class="text-sm text-gray-500">{{ formatFromNow(scope.row.created) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+
+        <el-table-column width="100" fixed="right">
+          <template #header>
+             <span class="sr-only">{{ $t('common.actions') }}</span>
+          </template>
+          <template #default="scope">
+            <el-tooltip :content="$t('common.delete')" :enterable="false">
+               <button 
+                  class="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  @click="deleteNetwork(scope.row)"
+                  :disabled="['bridge', 'host', 'none'].includes(scope.row.name)"
+               >
+                  <Trash2 :size="16" />
+               </button>
+            </el-tooltip>
           </template>
         </el-table-column>
       </el-table>
@@ -67,10 +142,12 @@ import { ref, onMounted } from 'vue'
 import { getNetworks, createNetwork as apiCreateNetwork, deleteNetwork as apiDeleteNetwork } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTime as fmtTime } from '../utils/format.js'
+import { Plus, RefreshCw, Trash2, Settings2, Network, Search } from 'lucide-vue-next'
 import { t as $t } from '../utils/i18n'
 
 
 const loading = ref(false)
+const searchKeyword = ref('')
 const creating = ref(false)
 const showCreateDialog = ref(false)
 const networks = ref([])
@@ -83,7 +160,9 @@ const createForm = ref({
 const refreshNetworks = async () => {
   loading.value = true
   try {
-    const response = await getNetworks()
+    const params = {}
+    if (searchKeyword.value) params.name = searchKeyword.value
+    const response = await getNetworks(params)
     if (response.data.code === 200) {
       networks.value = response.data.data
     } else {
@@ -97,6 +176,19 @@ const refreshNetworks = async () => {
 }
 
 const formatTime = (timestamp) => fmtTime(timestamp)
+
+const formatFromNow = (timestamp) => {
+  if (!timestamp) return '-'
+  const date = new Date(timestamp)
+  const now = new Date()
+  const diff = (now - date) / 1000
+
+  if (diff < 60) return 'Just now'
+  if (diff < 3600) return `${Math.floor(diff / 60)} mins ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`
+  if (diff < 604800) return `${Math.floor(diff / 86400)} days ago`
+  return fmtTime(date)
+}
 
 const createNetwork = async () => {
   try {
@@ -139,11 +231,5 @@ onMounted(async () => {
 <style scoped>
 .networks {
   padding: 0;
-}
-
-.toolbar {
-  margin-bottom: 16px;
-  display: flex;
-  gap: 12px;
 }
 </style>

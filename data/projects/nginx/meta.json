@@ -1,8 +1,9 @@
 {
   "name": "nginx",
   "composeFile": "version: '3.8'\nservices:\n  nginx-hello:\n    image: nginx:latest\n    ports:\n      - \"80:80\"\n\n    restart: unless-stopped\n  ",
+  "envContent": "",
   "created": "2025-08-06T23:46:47.137683+08:00",
-  "updated": "2025-08-06T23:46:47.477017+08:00",
-  "status": "error",
+  "updated": "2026-01-19T14:51:14.589125+08:00",
+  "status": "stopped",
   "labels": {}
 }

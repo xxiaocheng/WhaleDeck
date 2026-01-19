@@ -48,11 +48,11 @@ export const useDockerStore = defineStore('docker', () => {
     }
   }
 
-  const fetchContainers = async () => {
+  const fetchContainers = async (params) => {
     try {
       loading.value = true
       error.value = null
-      const response = await getContainers()
+      const response = await getContainers(params)
       if (response.data.code === 200) {
         containers.value = response.data.data
       } else {
@@ -66,11 +66,11 @@ export const useDockerStore = defineStore('docker', () => {
     }
   }
 
-  const fetchImages = async () => {
+  const fetchImages = async (params) => {
     try {
       loading.value = true
       error.value = null
-      const response = await getImages()
+      const response = await getImages(params)
       if (response.data.code === 200) {
         images.value = response.data.data
       } else {
@@ -124,13 +124,13 @@ export const useDockerStore = defineStore('docker', () => {
     systemStats,
     loading,
     error,
-    
+
     // 计算属性
     runningContainers,
     stoppedContainers,
     totalImageSize,
     runningProjects,
-    
+
     // 操作
     fetchSummary,
     fetchContainers,

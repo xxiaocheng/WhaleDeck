@@ -57,73 +57,213 @@
       </el-tab-pane>
       
       <el-tab-pane :label="$t('system.tab')" name="system">
-        <div class="system-section">
-          <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions :title="$t('system.versions')" :column="2" border>
-              <el-descriptions-item :label="$t('system.dockerVersion')">
-                {{ systemInfo.dockerVersion || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.apiVersion')">
-                {{ systemInfo.apiVersion || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.goVersion')">
-                {{ systemInfo.goVersion || '-' }}
-              </el-descriptions-item>
-            </el-descriptions>
+        <div class="system-section space-y-6">
+          <section>
+            <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+               <div class="w-1 h-4 bg-blue-500 rounded-full"></div>
+               {{ $t('system.versions') }}
+            </h3>
+            <div class="border border-gray-200 rounded-lg overflow-hidden text-sm bg-white">
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.dockerVersion') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.dockerVersion || '-' }}</div>
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.apiVersion') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.apiVersion || '-' }}</div>
+               </div>
+               <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                  <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.goVersion') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.goVersion || '-' }}</div>
+               </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+               <div class="w-1 h-4 bg-green-500 rounded-full"></div>
+               {{ $t('system.hostInfo') }}
+            </h3>
+            <div class="border border-gray-200 rounded-lg overflow-hidden text-sm bg-white">
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.os') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.os || '-' }}</div>
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.arch') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.arch || '-' }}</div>
+               </div>
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.kernel') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.kernelVersion || '-' }}</div>
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.cpus') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.cpus ?? '-' }}</div>
+               </div>
+               <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.totalMemory') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ formatBytes(systemInfo.totalMemory) }}</div>
+               </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+               <div class="w-1 h-4 bg-yellow-500 rounded-full"></div>
+               {{ $t('system.objects') }}
+            </h3>
+            <div class="border border-gray-200 rounded-lg overflow-hidden text-sm bg-white">
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.containersTotal') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.containerCount ?? '-' }}</div>
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.running') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.runningCount ?? '-' }}</div>
+               </div>
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.stopped') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.stoppedCount ?? '-' }}</div>
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.images') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.imageCount ?? '-' }}</div>
+               </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+               <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+               {{ $t('system.runtime') }}
+            </h3>
+            <div class="border border-gray-200 rounded-lg overflow-hidden text-sm bg-white">
+               <div class="grid grid-cols-[120px_1fr_120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.defaultRegistry') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center border-r border-gray-100">{{ systemInfo.registry || '-' }}</div>
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.driver') }}</div>
+                 <div class="px-4 py-2.5 text-gray-900 flex items-center">{{ systemInfo.driver || '-' }}</div>
+               </div>
+               <div class="grid grid-cols-[120px_1fr] border-b border-gray-100 last:border-0">
+                 <div class="bg-gray-50 px-4 py-2.5 text-gray-500 font-medium flex items-center border-r border-gray-100">{{ $t('system.plugins') }}</div>
+                  <div class="px-4 py-2.5 text-gray-900 flex flex-wrap gap-1 items-center">
+                    <el-tag v-for="p in (systemInfo.plugins || [])" :key="p" size="small" effect="plain" type="info">{{ p }}</el-tag>
+                    <span v-if="!systemInfo.plugins || systemInfo.plugins.length === 0">-</span>
+                  </div>
+               </div>
+            </div>
+          </section>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane :label="$t('cleanup.tab')" name="cleanup">
+        <div class="cleanup-section">
+          <!-- 磁盘使用概览 -->
+          <el-card class="!border-gray-100 !rounded-xl mb-4" shadow="never" v-loading="diskUsageLoading">
+            <template #header>
+              <div class="flex items-center justify-between">
+                <span class="font-semibold">{{ $t('cleanup.diskUsage') }}</span>
+                <el-button size="small" class="!rounded-lg" @click="refreshDiskUsage" :loading="diskUsageLoading">
+                  <RefreshCw :size="14" class="mr-1" />
+                  {{ $t('common.refresh') }}
+                </el-button>
+              </div>
+            </template>
+            <div class="grid grid-cols-4 gap-4">
+              <div class="disk-usage-item">
+                <div class="flex items-center gap-2 mb-2">
+                  <Layers :size="20" class="text-blue-500" />
+                  <span class="font-medium">{{ $t('cleanup.images') }}</span>
+                </div>
+                <div class="text-2xl font-bold">{{ formatBytes(diskUsage.images?.size || 0) }}</div>
+                <div class="text-sm text-gray-500">{{ diskUsage.images?.totalCount || 0 }} {{ $t('cleanup.total') }}, {{ diskUsage.images?.activeCount || 0 }} {{ $t('cleanup.active') }}</div>
+                <div class="text-sm text-orange-500">{{ $t('cleanup.reclaimable') }}: {{ formatBytes(diskUsage.images?.reclaimable || 0) }}</div>
+              </div>
+              <div class="disk-usage-item">
+                <div class="flex items-center gap-2 mb-2">
+                  <Box :size="20" class="text-green-500" />
+                  <span class="font-medium">{{ $t('cleanup.containers') }}</span>
+                </div>
+                <div class="text-2xl font-bold">{{ formatBytes(diskUsage.containers?.size || 0) }}</div>
+                <div class="text-sm text-gray-500">{{ diskUsage.containers?.totalCount || 0 }} {{ $t('cleanup.total') }}, {{ diskUsage.containers?.activeCount || 0 }} {{ $t('cleanup.running') }}</div>
+              </div>
+              <div class="disk-usage-item">
+                <div class="flex items-center gap-2 mb-2">
+                  <HardDrive :size="20" class="text-purple-500" />
+                  <span class="font-medium">{{ $t('cleanup.volumes') }}</span>
+                </div>
+                <div class="text-2xl font-bold">{{ formatBytes(diskUsage.volumes?.size || 0) }}</div>
+                <div class="text-sm text-gray-500">{{ diskUsage.volumes?.totalCount || 0 }} {{ $t('cleanup.total') }}, {{ diskUsage.volumes?.activeCount || 0 }} {{ $t('cleanup.inUse') }}</div>
+                <div class="text-sm text-orange-500">{{ $t('cleanup.reclaimable') }}: {{ formatBytes(diskUsage.volumes?.reclaimable || 0) }}</div>
+              </div>
+              <div class="disk-usage-item">
+                <div class="flex items-center gap-2 mb-2">
+                  <Cpu :size="20" class="text-amber-500" />
+                  <span class="font-medium">{{ $t('cleanup.buildCache') }}</span>
+                </div>
+                <div class="text-2xl font-bold">{{ formatBytes(diskUsage.buildCache?.size || 0) }}</div>
+                <div class="text-sm text-gray-500">{{ diskUsage.buildCache?.totalCount || 0 }} {{ $t('cleanup.entries') }}</div>
+                <div class="text-sm text-orange-500">{{ $t('cleanup.reclaimable') }}: {{ formatBytes(diskUsage.buildCache?.reclaimable || 0) }}</div>
+              </div>
+            </div>
           </el-card>
 
-          <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions :title="$t('system.hostInfo')" :column="2" border>
-              <el-descriptions-item :label="$t('system.os')">
-                {{ systemInfo.os || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.arch')">
-                {{ systemInfo.arch || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.kernel')">
-                {{ systemInfo.kernelVersion || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.cpus')">
-                {{ systemInfo.cpus ?? '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.totalMemory')">
-                {{ formatBytes(systemInfo.totalMemory) }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </el-card>
+          <!-- 清理操作 -->
+          <el-card class="!border-gray-100 !rounded-xl" shadow="never">
+            <template #header>
+              <span class="font-semibold">{{ $t('cleanup.actions') }}</span>
+            </template>
+            <div class="grid grid-cols-2 gap-4">
+              <el-card class="prune-card" shadow="hover">
+                <div class="flex items-center gap-3 mb-3">
+                  <div class="p-2 bg-red-50 rounded-lg">
+                    <Trash2 :size="24" class="text-red-500" />
+                  </div>
+                  <div>
+                    <h4 class="font-semibold">{{ $t('cleanup.pruneAll') }}</h4>
+                    <p class="text-sm text-gray-500">{{ $t('cleanup.pruneAllDesc') }}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3">
+                  <el-checkbox v-model="pruneVolumesToo">{{ $t('cleanup.includeVolumes') }}</el-checkbox>
+                </div>
+                <el-button 
+                  type="danger" 
+                  class="w-full mt-4 !rounded-lg"
+                  @click="handlePruneAll"
+                  :loading="pruning"
+                >
+                  <Trash2 :size="16" class="mr-2" />
+                  {{ $t('cleanup.pruneAll') }}
+                </el-button>
+              </el-card>
 
-          <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions :title="$t('system.objects')" :column="3" border>
-              <el-descriptions-item :label="$t('system.containersTotal')">
-                {{ systemInfo.containerCount ?? '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.running')">
-                {{ systemInfo.runningCount ?? '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.stopped')">
-                {{ systemInfo.stoppedCount ?? '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.images')">
-                {{ systemInfo.imageCount ?? '-' }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </el-card>
-
-          <el-card class="system-card" v-loading="systemLoading">
-            <el-descriptions :title="$t('system.runtime')" :column="2" border>
-              <el-descriptions-item :label="$t('system.defaultRegistry')">
-                {{ systemInfo.registry || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.driver')">
-                {{ systemInfo.driver || '-' }}
-              </el-descriptions-item>
-              <el-descriptions-item :label="$t('system.plugins')">
-                <template #default>
-                  <el-tag v-for="p in (systemInfo.plugins || [])" :key="p" size="small" style="margin-right:6px">{{ p }}</el-tag>
-                  <span v-if="!systemInfo.plugins || systemInfo.plugins.length === 0">-</span>
-                </template>
-              </el-descriptions-item>
-            </el-descriptions>
+              <div class="grid grid-cols-1 gap-3">
+                <el-button 
+                  class="!rounded-lg !h-12" 
+                  @click="handlePruneImages"
+                  :loading="pruningImages"
+                >
+                  <Layers :size="16" class="mr-2" />
+                  {{ $t('cleanup.pruneImages') }}
+                </el-button>
+                <el-button 
+                  class="!rounded-lg !h-12" 
+                  @click="handlePruneContainers"
+                  :loading="pruningContainers"
+                >
+                  <Box :size="16" class="mr-2" />
+                  {{ $t('cleanup.pruneContainers') }}
+                </el-button>
+                <el-button 
+                  class="!rounded-lg !h-12" 
+                  @click="handlePruneNetworks"
+                  :loading="pruningNetworks"
+                >
+                  <Network :size="16" class="mr-2" />
+                  {{ $t('cleanup.pruneNetworks') }}
+                </el-button>
+                <el-button 
+                  class="!rounded-lg !h-12" 
+                  @click="handlePruneVolumes"
+                  :loading="pruningVolumes"
+                >
+                  <HardDrive :size="16" class="mr-2" />
+                  {{ $t('cleanup.pruneVolumes') }}
+                </el-button>
+              </div>
+            </div>
           </el-card>
         </div>
       </el-tab-pane>
@@ -173,14 +313,20 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { Plus, RefreshCw } from 'lucide-vue-next'
+import { Plus, RefreshCw, Layers, Box, HardDrive, Cpu, Trash2, Network } from 'lucide-vue-next'
 import { t as $t } from '@/utils/i18n'
 import {
   getRegistries,
   createRegistry as apiCreateRegistry,
   updateRegistry as apiUpdateRegistry,
   deleteRegistry as apiDeleteRegistry,
-  getSystemInfo
+  getSystemInfo,
+  getDiskUsage,
+  pruneAll as apiPruneAll,
+  pruneImages as apiPruneImages,
+  pruneContainers as apiPruneContainers,
+  pruneNetworks as apiPruneNetworks,
+  pruneVolumes as apiPruneVolumes
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTime as fmtTime } from '../utils/format.js'
@@ -193,6 +339,16 @@ const isEditing = ref(false)
 const registries = ref([])
 const systemInfo = ref({})
 const systemLoading = ref(false)
+
+// 系统清理相关状态
+const diskUsage = ref({})
+const diskUsageLoading = ref(false)
+const pruneVolumesToo = ref(false)
+const pruning = ref(false)
+const pruningImages = ref(false)
+const pruningContainers = ref(false)
+const pruningNetworks = ref(false)
+const pruningVolumes = ref(false)
 
 const registryForm = ref({
   id: '',
@@ -260,6 +416,112 @@ const refreshSystemInfo = async () => {
   }
 }
 
+const refreshDiskUsage = async () => {
+  diskUsageLoading.value = true
+  try {
+    const response = await getDiskUsage()
+    if (response.data.code === 200) {
+      diskUsage.value = response.data.data || {}
+    }
+  } catch (error) {
+    ElMessage.error($t('cleanup.getFailed'))
+  } finally {
+    diskUsageLoading.value = false
+  }
+}
+
+const handlePruneAll = async () => {
+  try {
+    await ElMessageBox.confirm(
+      $t('cleanup.confirmPruneAll'),
+      $t('common.confirm'),
+      { type: 'warning' }
+    )
+    pruning.value = true
+    const response = await apiPruneAll(pruneVolumesToo.value)
+    if (response.data.code === 200) {
+      const data = response.data.data
+      ElMessage.success($t('cleanup.pruneSuccess', { 
+        space: formatBytes((data.containerSpaceReclaimed || 0) + (data.imageSpaceReclaimed || 0) + (data.volumeSpaceReclaimed || 0))
+      }))
+      await refreshDiskUsage()
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error($t('cleanup.pruneFailed'))
+    }
+  } finally {
+    pruning.value = false
+  }
+}
+
+const handlePruneImages = async () => {
+  pruningImages.value = true
+  try {
+    const response = await apiPruneImages()
+    if (response.data.code === 200) {
+      ElMessage.success($t('cleanup.imagesCleared'))
+      await refreshDiskUsage()
+    }
+  } catch (error) {
+    ElMessage.error($t('cleanup.pruneFailed'))
+  } finally {
+    pruningImages.value = false
+  }
+}
+
+const handlePruneContainers = async () => {
+  pruningContainers.value = true
+  try {
+    const response = await apiPruneContainers()
+    if (response.data.code === 200) {
+      ElMessage.success($t('cleanup.containersCleared'))
+      await refreshDiskUsage()
+    }
+  } catch (error) {
+    ElMessage.error($t('cleanup.pruneFailed'))
+  } finally {
+    pruningContainers.value = false
+  }
+}
+
+const handlePruneNetworks = async () => {
+  pruningNetworks.value = true
+  try {
+    const response = await apiPruneNetworks()
+    if (response.data.code === 200) {
+      ElMessage.success($t('cleanup.networksCleared'))
+      await refreshDiskUsage()
+    }
+  } catch (error) {
+    ElMessage.error($t('cleanup.pruneFailed'))
+  } finally {
+    pruningNetworks.value = false
+  }
+}
+
+const handlePruneVolumes = async () => {
+  try {
+    await ElMessageBox.confirm(
+      $t('cleanup.confirmPruneVolumes'),
+      $t('common.confirm'),
+      { type: 'warning' }
+    )
+    pruningVolumes.value = true
+    const response = await apiPruneVolumes()
+    if (response.data.code === 200) {
+      ElMessage.success($t('cleanup.volumesCleared'))
+      await refreshDiskUsage()
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error($t('cleanup.pruneFailed'))
+    }
+  } finally {
+    pruningVolumes.value = false
+  }
+}
+
 const editRegistry = (registry) => {
   isEditing.value = true
   registryForm.value = { ...registry, password: '' }
@@ -323,7 +585,8 @@ const resetRegistryForm = () => {
 onMounted(async () => {
   await Promise.all([
     refreshRegistries(),
-    refreshSystemInfo()
+    refreshSystemInfo(),
+    refreshDiskUsage()
   ])
 })
 </script>
@@ -356,5 +619,19 @@ onMounted(async () => {
 
 .system-card :deep(.el-descriptions__title) {
   font-weight: 600;
+}
+
+.cleanup-section {
+  padding: 0;
+}
+
+.disk-usage-item {
+  padding: 16px;
+  background: #f9fafb;
+  border-radius: 12px;
+}
+
+.prune-card {
+  border-radius: 12px;
 }
 </style>

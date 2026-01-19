@@ -51,3 +51,19 @@ type SystemInfo struct {
 	Driver         string   `json:"driver"`         // 存储驱动（如 overlay2）
 	Plugins        []string `json:"plugins"`        // 已启用的插件
 }
+
+// DiskUsageItem 磁盘使用项
+type DiskUsageItem struct {
+	TotalCount  int   `json:"totalCount"`  // 总数量
+	ActiveCount int   `json:"activeCount"` // 活跃数量
+	Size        int64 `json:"size"`        // 总大小（字节）
+	Reclaimable int64 `json:"reclaimable"` // 可回收空间（字节）
+}
+
+// DiskUsage Docker 磁盘使用情况 (docker system df)
+type DiskUsage struct {
+	Images     DiskUsageItem `json:"images"`
+	Containers DiskUsageItem `json:"containers"`
+	Volumes    DiskUsageItem `json:"volumes"`
+	BuildCache DiskUsageItem `json:"buildCache"`
+}

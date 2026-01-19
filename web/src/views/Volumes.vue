@@ -1,43 +1,91 @@
 <template>
   <div class="volumes">
-    <div class="toolbar">
-      <el-button type="primary" @click="showCreateDialog = true">
-        <el-icon><Plus /></el-icon>
-        {{ $t('volume.create') }}
-      </el-button>
-      <el-button @click="refreshVolumes" :loading="loading">
-        <el-icon><Refresh /></el-icon>
-        {{ $t('common.refresh') }}
-      </el-button>
+    <div class="toolbar flex items-center justify-between mb-6">
+      <div class="flex gap-3">
+        <el-button type="primary" class="!rounded-lg !h-10" @click="showCreateDialog = true">
+          <Plus :size="18" class="mr-2" />
+          {{ $t('volume.create') }}
+        </el-button>
+        <el-button class="!rounded-lg !h-10" @click="refreshVolumes" :loading="loading">
+          <RefreshCw :size="16" class="mr-2" :class="{'animate-spin': loading}" />
+          {{ $t('common.refresh') }}
+        </el-button>
+      </div>
+      <div class="flex items-center gap-3">
+         <el-input 
+          v-model="searchKeyword" 
+          :placeholder="$t('common.search')" 
+          class="!w-64"
+          clearable
+          @clear="refreshVolumes"
+          @keyup.enter="refreshVolumes"
+        >
+          <template #prefix>
+            <Search :size="14" class="text-gray-400" />
+          </template>
+        </el-input>
+      </div>
     </div>
 
-    <el-card>
-      <el-table :data="volumes" v-loading="loading" style="width: 100%">
-        <el-table-column :label="$t('volume.name')" prop="name" min-width="200" />
-        <el-table-column :label="$t('volume.driver')" prop="driver" width="100" />
-        <el-table-column :label="$t('volume.mountpoint')" prop="mountpoint" min-width="300" />
+    <el-card shadow="never" class="!border-gray-100 !rounded-xl overflow-hidden shadow-apple-sm">
+      <el-table :data="volumes" v-loading="loading" style="width: 100%" :header-cell-style="{ background: '#F5F5F7', color: '#86868B', fontWeight: '600' }">
+        <el-table-column :label="$t('volume.name')" min-width="200">
+           <template #default="scope">
+              <div class="flex flex-col gap-1">
+                 <span class="font-medium text-gray-900 truncate" :title="scope.row.name">{{ scope.row.name }}</span>
+              </div>
+           </template>
+        </el-table-column>
+        
+        <el-table-column :label="$t('volume.driver')" width="120">
+           <template #default="scope">
+              <el-tag size="small" effect="plain" type="info">{{ scope.row.driver }}</el-tag>
+           </template>
+        </el-table-column>
+
+        <el-table-column :label="$t('volume.mountpoint')" min-width="300">
+           <template #default="scope">
+              <div class="font-mono text-xs text-gray-500 truncate" :title="scope.row.mountpoint">
+                 {{ scope.row.mountpoint }}
+              </div>
+           </template>
+        </el-table-column>
+
         <el-table-column :label="$t('volume.createdAt')" width="200">
           <template #default="scope">
-            {{ formatTime(scope.row.created) }}
+            <el-tooltip :content="formatTime(scope.row.created, { format: { dateStyle: 'medium', timeStyle: 'medium' } })">
+               <span class="text-sm text-gray-500">{{ formatFromNow(scope.row.created) }}</span>
+            </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('volume.inUse')" width="100">
+
+        <el-table-column :label="$t('volume.inUse')" width="140">
           <template #default="scope">
-            <el-tag :type="scope.row.inUse ? 'warning' : 'success'">
-              {{ scope.row.inUse ? $t('volume.using') : $t('volume.notUsing') }}
-            </el-tag>
+            <div v-if="scope.row.inUse" class="flex items-center gap-1.5">
+               <div class="w-2 h-2 rounded-full bg-orange-400"></div>
+               <span class="text-sm text-gray-700">{{ $t('volume.using') }}</span>
+            </div>
+            <div v-else class="flex items-center gap-1.5">
+               <div class="w-2 h-2 rounded-full bg-green-400"></div>
+               <span class="text-sm text-gray-700">{{ $t('volume.notUsing') }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('common.actions')" width="120" fixed="right">
+        
+        <el-table-column width="100" fixed="right">
+          <template #header>
+             <span class="sr-only">{{ $t('common.actions') }}</span>
+          </template>
           <template #default="scope">
-            <el-button
-              type="danger"
-              size="small"
-              @click="deleteVolume(scope.row)"
-              :disabled="scope.row.inUse"
-            >
-              {{ $t('common.delete') }}
-            </el-button>
+            <el-tooltip :content="$t('common.delete')" :enterable="false">
+               <button 
+                  class="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  @click="deleteVolume(scope.row)"
+                  :disabled="scope.row.inUse"
+               >
+                  <Trash2 :size="16" />
+               </button>
+            </el-tooltip>
           </template>
         </el-table-column>
       </el-table>
@@ -71,8 +119,11 @@ import { ref, onMounted } from 'vue'
 import { getVolumes, createVolume as apiCreateVolume, deleteVolume as apiDeleteVolume } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTime as fmtTime } from '../utils/format.js'
+import { Plus, RefreshCw, Trash2, HardDrive, Search } from 'lucide-vue-next'
+import { t as $t } from '@/utils/i18n'
 
 const loading = ref(false)
+const searchKeyword = ref('')
 const creating = ref(false)
 const showCreateDialog = ref(false)
 const volumes = ref([])
@@ -85,7 +136,9 @@ const createForm = ref({
 const refreshVolumes = async () => {
   loading.value = true
   try {
-    const response = await getVolumes()
+    const params = {}
+    if (searchKeyword.value) params.name = searchKeyword.value
+    const response = await getVolumes(params)
     if (response.data.code === 200) {
       volumes.value = response.data.data
     } else {
@@ -99,6 +152,19 @@ const refreshVolumes = async () => {
 }
 
 const formatTime = (timestamp) => fmtTime(timestamp)
+
+const formatFromNow = (timestamp) => {
+  if (!timestamp) return '-'
+  const date = new Date(timestamp)
+  const now = new Date()
+  const diff = (now - date) / 1000
+
+  if (diff < 60) return 'Just now'
+  if (diff < 3600) return `${Math.floor(diff / 60)} mins ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`
+  if (diff < 604800) return `${Math.floor(diff / 86400)} days ago`
+  return fmtTime(date)
+}
 
 const createVolume = async () => {
   try {
@@ -141,11 +207,5 @@ onMounted(async () => {
 <style scoped>
 .volumes {
   padding: 0;
-}
-
-.toolbar {
-  margin-bottom: 16px;
-  display: flex;
-  gap: 12px;
 }
 </style>

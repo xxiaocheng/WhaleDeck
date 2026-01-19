@@ -39,6 +39,12 @@ const routes = [
     meta: { titleKey: 'nav.projects' }
   },
   {
+    path: '/projects/:name',
+    name: 'ProjectDetail',
+    component: () => import('@/views/ProjectDetail.vue'),
+    meta: { titleKey: 'project.detail', hideInMenu: true }
+  },
+  {
     path: '/networks',
     name: 'Networks',
     component: Networks,

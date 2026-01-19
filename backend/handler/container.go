@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	json "github.com/bytedance/sonic"
@@ -22,7 +23,18 @@ import (
 func (h *Handler) ListContainers(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	containers, err := h.ContainerService.ListContainers(ctx, &service.ListContainersFilter{})
+	filter := &service.ListContainersFilter{}
+	if name := c.Query("name"); name != "" {
+		filter.Names = []string{name}
+	}
+	if status := c.Query("status"); status != "" {
+		filter.Statuses = strings.Split(status, ",")
+	}
+	if id := c.Query("id"); id != "" {
+		filter.IDs = []string{id}
+	}
+
+	containers, err := h.ContainerService.ListContainers(ctx, filter)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to list containers")
 		return
@@ -488,4 +500,104 @@ func (h *Handler) HandleTerminal(c *gin.Context) {
 			}
 		}
 	}
+}
+
+// BatchStartContainers 批量启动容器
+func (h *Handler) BatchStartContainers(c *gin.Context) {
+	var req model.BatchOperationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	ctx := c.Request.Context()
+	result := model.BatchOperationResult{
+		Success: []string{},
+		Failed:  make(map[string]string),
+	}
+
+	for _, containerID := range req.ContainerIDs {
+		if err := h.ContainerService.StartContainer(ctx, containerID); err != nil {
+			result.Failed[containerID] = err.Error()
+		} else {
+			result.Success = append(result.Success, containerID)
+		}
+	}
+
+	Success(c, result)
+}
+
+// BatchStopContainers 批量停止容器
+func (h *Handler) BatchStopContainers(c *gin.Context) {
+	var req model.BatchOperationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	ctx := c.Request.Context()
+	result := model.BatchOperationResult{
+		Success: []string{},
+		Failed:  make(map[string]string),
+	}
+
+	for _, containerID := range req.ContainerIDs {
+		if err := h.ContainerService.StopContainer(ctx, containerID, 10); err != nil {
+			result.Failed[containerID] = err.Error()
+		} else {
+			result.Success = append(result.Success, containerID)
+		}
+	}
+
+	Success(c, result)
+}
+
+// BatchRestartContainers 批量重启容器
+func (h *Handler) BatchRestartContainers(c *gin.Context) {
+	var req model.BatchOperationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	ctx := c.Request.Context()
+	result := model.BatchOperationResult{
+		Success: []string{},
+		Failed:  make(map[string]string),
+	}
+
+	for _, containerID := range req.ContainerIDs {
+		if err := h.ContainerService.RestartContainer(ctx, containerID, 10); err != nil {
+			result.Failed[containerID] = err.Error()
+		} else {
+			result.Success = append(result.Success, containerID)
+		}
+	}
+
+	Success(c, result)
+}
+
+// BatchDeleteContainers 批量删除容器
+func (h *Handler) BatchDeleteContainers(c *gin.Context) {
+	var req model.BatchOperationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	ctx := c.Request.Context()
+	result := model.BatchOperationResult{
+		Success: []string{},
+		Failed:  make(map[string]string),
+	}
+
+	for _, containerID := range req.ContainerIDs {
+		if err := h.ContainerService.DeleteContainer(ctx, containerID, req.Force); err != nil {
+			result.Failed[containerID] = err.Error()
+		} else {
+			result.Success = append(result.Success, containerID)
+		}
+	}
+
+	Success(c, result)
 }

@@ -37,6 +37,22 @@ type ContainerDetail struct {
 	Config          container.Config          `json:"config"`
 }
 
+// ResourceConfig 资源限制配置
+type ResourceConfig struct {
+	// CPU 限制
+	CPUShares int64   `json:"cpuShares,omitempty"` // CPU 权重 (相对值)
+	CPUQuota  int64   `json:"cpuQuota,omitempty"`  // CPU 配额 (微秒)
+	CPUPeriod int64   `json:"cpuPeriod,omitempty"` // CPU 周期 (微秒)
+	NanoCPUs  float64 `json:"nanoCPUs,omitempty"`  // CPU 核数 (如 1.5 表示 1.5 核)
+
+	// 内存限制
+	Memory     int64 `json:"memory,omitempty"`     // 内存限制 (字节)
+	MemorySwap int64 `json:"memorySwap,omitempty"` // 内存+交换分区限制 (字节), -1 表示不限制
+
+	// OOM 配置
+	OomKillDisable bool `json:"oomKillDisable,omitempty"` // 禁用 OOM Killer
+}
+
 // CreateContainerRequest 创建容器请求结构体
 type CreateContainerRequest struct {
 	Name          string            `json:"name" binding:"required"`
@@ -49,6 +65,27 @@ type CreateContainerRequest struct {
 	RestartPolicy string            `json:"restartPolicy"`
 	Labels        map[string]string `json:"labels"`
 	RunNow        bool              `json:"runNow"`
+
+	// 新增: 资源限制
+	Resources *ResourceConfig `json:"resources,omitempty"`
+
+	// 新增: 网络模式 (bridge, host, none, container:<name|id>)
+	NetworkMode string `json:"networkMode,omitempty"`
+
+	// 新增: 特权模式
+	Privileged bool `json:"privileged,omitempty"`
+}
+
+// BatchOperationRequest 批量操作请求
+type BatchOperationRequest struct {
+	ContainerIDs []string `json:"containerIds" binding:"required"`
+	Force        bool     `json:"force,omitempty"` // 用于强制删除
+}
+
+// BatchOperationResult 批量操作结果
+type BatchOperationResult struct {
+	Success []string          `json:"success"` // 成功的容器 ID
+	Failed  map[string]string `json:"failed"`  // 失败的容器 ID -> 错误信息
 }
 
 // TerminalMessage 终端消息结构体

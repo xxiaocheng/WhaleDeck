@@ -3,10 +3,12 @@ package handler
 import (
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"whale-deck/backend/model"
+	"whale-deck/backend/service"
 	"whale-deck/backend/utils"
 
 	"github.com/gin-gonic/gin"
@@ -16,7 +18,18 @@ import (
 func (h *Handler) ListImages(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	images, err := h.ImageService.ListImages(ctx)
+	filter := &service.ListImagesFilter{}
+	if name := c.Query("name"); name != "" {
+		filter.Names = []string{name}
+	}
+	if ref := c.Query("reference"); ref != "" {
+		if filter.Names == nil {
+			filter.Names = []string{}
+		}
+		filter.Names = append(filter.Names, ref)
+	}
+
+	images, err := h.ImageService.ListImages(ctx, filter)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, "Failed to list images")
 		return
@@ -262,4 +275,76 @@ func (h *Handler) InspectImage(c *gin.Context) {
 	}
 
 	Success(c, inspectInfo)
+}
+
+// TagImage 为镜像添加标签
+func (h *Handler) TagImage(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
+		return
+	}
+
+	var req model.TagImageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	ctx := c.Request.Context()
+
+	if err := h.ImageService.TagImage(ctx, imageID, req.Repo, req.Tag); err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to tag image: "+err.Error())
+		return
+	}
+
+	Success(c, gin.H{
+		"message": "Image tagged successfully",
+		"tag":     req.Repo + ":" + req.Tag,
+	})
+}
+
+// GetImageHistory 获取镜像层历史
+func (h *Handler) GetImageHistory(c *gin.Context) {
+	imageID := c.Param("id")
+	if imageID == "" {
+		Error(c, http.StatusBadRequest, "Image ID is required")
+		return
+	}
+
+	ctx := c.Request.Context()
+
+	history, err := h.ImageService.GetImageHistory(ctx, imageID)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to get image history: "+err.Error())
+		return
+	}
+
+	Success(c, history)
+}
+
+// SearchImages 搜索 Docker Hub 镜像
+func (h *Handler) SearchImages(c *gin.Context) {
+	term := c.Query("term")
+	if term == "" {
+		Error(c, http.StatusBadRequest, "Search term is required")
+		return
+	}
+
+	limit := 25
+	if limitStr := c.Query("limit"); limitStr != "" {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			limit = l
+		}
+	}
+
+	ctx := c.Request.Context()
+
+	results, err := h.ImageService.SearchImages(ctx, term, limit)
+	if err != nil {
+		Error(c, http.StatusInternalServerError, "Failed to search images: "+err.Error())
+		return
+	}
+
+	Success(c, results)
 }

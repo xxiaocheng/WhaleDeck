@@ -15,6 +15,7 @@ import (
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
 	"github.com/docker/go-connections/nat"
 )
 
@@ -34,6 +35,7 @@ func NewContainerService(dockerClient *DockerClient) *ContainerService {
 // "created", "restarting", "running", "removing", "paused", "exited", "dead"
 type ListContainersFilter struct {
 	IDs      []string // 支持部分ID前缀；为空则不按ID过滤
+	Names    []string // 容器名称（支持正则或包含）；为空则不按名称过滤
 	Statuses []string // 运行状态；为空则不按状态过滤
 }
 
@@ -41,12 +43,18 @@ type ListContainersFilter struct {
 func (s *ContainerService) ListContainers(ctx context.Context, f *ListContainersFilter) ([]model.ContainerInfo, error) {
 	opts := container.ListOptions{All: true}
 	// 有过滤条件才加 Filters；否则保持“无过滤=全量”
-	if f != nil && (len(f.IDs) > 0 || len(f.Statuses) > 0) {
+	if f != nil && (len(f.IDs) > 0 || len(f.Names) > 0 || len(f.Statuses) > 0) {
 		fs := filters.NewArgs()
 		for _, id := range f.IDs {
 			id = strings.TrimSpace(id)
 			if id != "" {
 				fs.Add("id", id) // 支持前缀
+			}
+		}
+		for _, name := range f.Names {
+			name = strings.TrimSpace(name)
+			if name != "" {
+				fs.Add("name", name)
 			}
 		}
 		for _, st := range f.Statuses {
@@ -222,6 +230,101 @@ func (s *ContainerService) StopContainer(ctx context.Context, containerID string
 // RestartContainer 重启容器
 func (s *ContainerService) RestartContainer(ctx context.Context, containerID string, timeout int) error {
 	return s.dockerClient.ContainerRestart(ctx, containerID, container.StopOptions{Timeout: &timeout})
+}
+
+// RecreateContainer 重建容器 (Rename-Swap 策略，带回滚机制)
+func (s *ContainerService) RecreateContainer(ctx context.Context, containerID string, newImage string) error {
+	// 1. 获取容器详细信息
+	inspect, err := s.dockerClient.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return fmt.Errorf("inspect container failed: %w", err)
+	}
+
+	containerName := inspect.Name
+	if strings.HasPrefix(containerName, "/") {
+		containerName = containerName[1:]
+	}
+
+	// 生成备份名称
+	backupName := fmt.Sprintf("%s_%s", containerName, utils.NewUUID()[:8])
+	utils.Logger.Infof("Starting safe recreate for %s, backup name: %s", containerName, backupName)
+
+	// 定义回滚函数
+	restoreOld := func() error {
+		utils.Logger.Warnf("Rolling back: restoring old container %s...", containerID)
+		// 重命名回原名
+		if err := s.dockerClient.ContainerRename(ctx, containerID, containerName); err != nil {
+			return fmt.Errorf("rollback rename failed: %w", err)
+		}
+		// 尝试启动
+		if err := s.dockerClient.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
+			return fmt.Errorf("rollback start failed: %w", err)
+		}
+		utils.Logger.Info("Rollback successful: old container restored")
+		return nil
+	}
+
+	// 2. Rename Old to Backup
+	if err := s.dockerClient.ContainerRename(ctx, containerID, backupName); err != nil {
+		return fmt.Errorf("rename to backup failed: %w", err)
+	}
+
+	// 3. Stop Old (Backup)
+	timeout := 10
+	stopOptions := container.StopOptions{Timeout: &timeout}
+	if err := s.dockerClient.ContainerStop(ctx, containerID, stopOptions); err != nil {
+		// Stop 失败，尝试回滚重命名
+		_ = s.dockerClient.ContainerRename(ctx, containerID, containerName)
+		return fmt.Errorf("stop backup container failed: %w", err)
+	}
+
+	// 4. Create New
+	config := inspect.Config
+	hostConfig := inspect.HostConfig
+	networkingConfig := &network.NetworkingConfig{
+		EndpointsConfig: inspect.NetworkSettings.Networks,
+	}
+
+	// 强制使用新镜像 (如果提供了)
+	if newImage != "" {
+		config.Image = newImage
+	}
+
+	// 注意：ContainerCreate 需要 Platform，这里传 nil 默认
+	created, err := s.dockerClient.ContainerCreate(ctx, config, hostConfig, networkingConfig, nil, containerName)
+	if err != nil {
+		// 创建失败，执行回滚
+		if restoreErr := restoreOld(); restoreErr != nil {
+			return fmt.Errorf("create failed: %v; ROLLBACK FAILED: %v", err, restoreErr)
+		}
+		return fmt.Errorf("create new container failed: %w", err)
+	}
+
+	// 5. Start New
+	if err := s.dockerClient.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		// 启动失败，执行回滚
+		utils.Logger.Errorf("Start new container %s failed: %v", created.ID, err)
+		
+		// 删除刚刚创建的失败容器
+		_ = s.dockerClient.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
+		
+		// 恢复旧容器
+		if restoreErr := restoreOld(); restoreErr != nil {
+			return fmt.Errorf("start failed: %v; ROLLBACK FAILED: %v", err, restoreErr)
+		}
+		return fmt.Errorf("start new container failed: %w", err)
+	}
+
+	// 6. Success -> Remove Old (Backup)
+	// 此时新容器已经成功运行，我们可以安全地删除旧容器
+	removeOptions := container.RemoveOptions{Force: true}
+	if err := s.dockerClient.ContainerRemove(ctx, containerID, removeOptions); err != nil {
+		// 仅记录警告，不返回错误，因为更新已经成功
+		utils.Logger.Warnf("Failed to remove backup container %s (%s): %v", backupName, containerID, err)
+	}
+
+	utils.Logger.Infof("Container recreated safely: %s (new) replacing %s (old)", created.ID, containerID)
+	return nil
 }
 
 // DeleteContainer 删除容器
@@ -457,4 +560,9 @@ func (s *ContainerService) NetworkRates(prev, curr *container.StatsResponse, dt 
 		txBps = float64(currTx-prevTx) / dsec
 	}
 	return
+}
+
+// PruneContainers 清理已停止的容器
+func (s *ContainerService) PruneContainers(ctx context.Context) (container.PruneReport, error) {
+	return s.dockerClient.ContainersPrune(ctx, filters.Args{})
 }

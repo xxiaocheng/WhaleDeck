@@ -36,7 +36,11 @@ func NewComposeStorage(baseDir string) (*ComposeStorage, error) {
 func (s *ComposeStorage) Save(project *model.ComposeProject) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.save(project)
+}
 
+// save 内部保存方法，调用者必须持有锁
+func (s *ComposeStorage) save(project *model.ComposeProject) error {
 	// 更新时间戳
 	project.Updated = time.Now()
 	if project.Created.IsZero() {
@@ -66,6 +70,17 @@ func (s *ComposeStorage) Save(project *model.ComposeProject) error {
 		return fmt.Errorf("failed to write compose file: %v", err)
 	}
 
+	// 保存 .env 文件
+	envFile := filepath.Join(projectDir, ".env")
+	if project.EnvContent != "" {
+		if err := ioutil.WriteFile(envFile, []byte(project.EnvContent), 0644); err != nil {
+			return fmt.Errorf("failed to write .env file: %v", err)
+		}
+	} else {
+		// 如果内容为空，确保文件不存在
+		os.Remove(envFile)
+	}
+
 	return nil
 }
 
@@ -73,7 +88,11 @@ func (s *ComposeStorage) Save(project *model.ComposeProject) error {
 func (s *ComposeStorage) Get(name string) (*model.ComposeProject, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.get(name)
+}
 
+// get 内部获取方法，调用者必须持有锁
+func (s *ComposeStorage) get(name string) (*model.ComposeProject, error) {
 	// 读取项目元数据
 	metaFile := filepath.Join(s.baseDir, name, "meta.json")
 	data, err := ioutil.ReadFile(metaFile)
@@ -97,6 +116,12 @@ func (s *ComposeStorage) Get(name string) (*model.ComposeProject, error) {
 	}
 	project.ComposeFile = string(composeData)
 
+	// 读取 .env 文件
+	envFile := filepath.Join(s.baseDir, name, ".env")
+	if envData, err := ioutil.ReadFile(envFile); err == nil {
+		project.EnvContent = string(envData)
+	}
+
 	return &project, nil
 }
 
@@ -117,7 +142,7 @@ func (s *ComposeStorage) List() ([]*model.ComposeProject, error) {
 			continue
 		}
 
-		project, err := s.Get(entry.Name())
+		project, err := s.get(entry.Name())
 		if err != nil {
 			// 记录错误但继续处理其他项目
 			utils.Logger.Warnf("Failed to read project %s: %v", entry.Name(), err)
@@ -146,10 +171,16 @@ func (s *ComposeStorage) Delete(name string) error {
 
 // UpdateStatus 更新 Compose 项目状态
 func (s *ComposeStorage) UpdateStatus(name, status string) error {
+	return s.UpdateStatusWithMessage(name, status, "")
+}
+
+// UpdateStatusWithMessage 更新 Compose 项目状态和消息
+func (s *ComposeStorage) UpdateStatusWithMessage(name, status, message string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	project, err := s.Get(name)
+	// 使用内部方法避免死锁
+	project, err := s.get(name)
 	if err != nil {
 		return err
 	}
@@ -158,7 +189,8 @@ func (s *ComposeStorage) UpdateStatus(name, status string) error {
 	}
 
 	project.Status = status
+	project.Message = message
 	project.Updated = time.Now()
 
-	return s.Save(project)
+	return s.save(project)
 }

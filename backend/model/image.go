@@ -28,7 +28,6 @@ type PullImageRequest struct {
 
 // UpdateImageRequest 更新镜像请求结构体
 type UpdateImageRequest struct {
-	RestartContainers bool `json:"restartContainers"` // 是否重启使用该镜像的容器
 }
 
 // UpdateImageResponse 更新镜像响应结构体
@@ -72,4 +71,36 @@ type ImageConfig struct {
 	Labels       map[string]string       `json:"Labels"`
 	StopSignal   string                  `json:"StopSignal,omitempty"`
 	Shell        []string                `json:"Shell,omitempty"`
+}
+
+// TagImageRequest 为镜像添加标签请求
+type TagImageRequest struct {
+	Repo string `json:"repo" binding:"required"` // 仓库名 (如 myrepo/myimage)
+	Tag  string `json:"tag" binding:"required"`  // 标签 (如 v1.0)
+}
+
+// SearchImageRequest 搜索镜像请求
+type SearchImageRequest struct {
+	Term    string `json:"term" binding:"required"` // 搜索关键词
+	Limit   int    `json:"limit,omitempty"`         // 结果数量限制 (默认 25)
+	Filters string `json:"filters,omitempty"`       // 过滤条件
+}
+
+// SearchResult Docker Hub 搜索结果
+type SearchResult struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	StarCount   int    `json:"starCount"`
+	IsOfficial  bool   `json:"isOfficial"`
+	IsAutomated bool   `json:"isAutomated"`
+}
+
+// ImageHistoryItem 镜像层历史记录
+type ImageHistoryItem struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy"`
+	Size      int64     `json:"size"`
+	Comment   string    `json:"comment"`
+	Tags      []string  `json:"tags,omitempty"`
 }

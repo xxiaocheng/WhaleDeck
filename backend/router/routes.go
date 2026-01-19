@@ -42,6 +42,12 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 		containers.GET("/:id/logs/stream", h.StreamContainerLogs)
 		containers.GET("/:id/stats", h.GetContainerStats)
 		containers.GET("/:id/terminal", h.HandleTerminal)
+
+		// 批量操作
+		containers.POST("/batch/start", h.BatchStartContainers)
+		containers.POST("/batch/stop", h.BatchStopContainers)
+		containers.POST("/batch/restart", h.BatchRestartContainers)
+		containers.POST("/batch/delete", h.BatchDeleteContainers)
 	}
 
 	// 镜像 API
@@ -61,6 +67,11 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 		images.POST("/:id/check-update", h.CheckImageUpdate)
 		images.GET("/:id/update-status", h.GetImageUpdateStatus)
 		images.GET("/updatable-images-count", h.GetUpdatableImagesCount)
+
+		// 新增：镜像标签和搜索
+		images.POST("/:id/tag", h.TagImage)
+		images.GET("/:id/history", h.GetImageHistory)
+		images.GET("/search", h.SearchImages)
 	}
 
 	// Compose 项目 API (原项目概念重命名为 compose)
@@ -73,6 +84,12 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 		composes.POST("/:name/up", h.StartCompose)
 		composes.POST("/:name/down", h.StopCompose)
 		composes.DELETE("/:name", h.DeleteCompose)
+
+		// 新增：编辑和扩展
+		composes.PUT("/:name", h.UpdateCompose)
+		composes.POST("/:name/scale", h.ScaleCompose)
+		composes.GET("/:name/logs", h.GetComposeLogs)
+		composes.GET("/:name/logs/stream", h.StreamComposeLogs)
 	}
 
 	// 网络 API
@@ -80,7 +97,12 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 	{
 		networks.GET("", h.ListNetworks)
 		networks.POST("", h.CreateNetwork)
+		networks.GET("/:id", h.InspectNetwork)
 		networks.DELETE("/:id", h.DeleteNetwork)
+
+		// 新增：连接/断开容器
+		networks.POST("/:id/connect", h.ConnectContainer)
+		networks.POST("/:id/disconnect", h.DisconnectContainer)
 	}
 
 	// 数据卷 API
@@ -88,7 +110,11 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 	{
 		volumes.GET("", h.ListVolumes)
 		volumes.POST("", h.CreateVolume)
+		volumes.GET("/:name", h.InspectVolume)
 		volumes.DELETE("/:name", h.DeleteVolume)
+
+		// 新增：清理未使用卷
+		volumes.POST("/prune", h.PruneVolumes)
 	}
 
 	// 镜像源 API ✅
@@ -98,5 +124,15 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 		registries.POST("", h.CreateRegistry)
 		registries.PUT("/:id", h.UpdateRegistry)
 		registries.DELETE("/:id", h.DeleteRegistry)
+	}
+
+	// 系统清理 API (docker system prune)
+	system := v1.Group("/system")
+	{
+		system.GET("/disk-usage", h.GetDiskUsage)
+		system.POST("/prune", h.PruneAll)
+		system.POST("/prune/images", h.PruneImages)
+		system.POST("/prune/containers", h.PruneContainers)
+		system.POST("/prune/networks", h.PruneNetworks)
 	}
 }
