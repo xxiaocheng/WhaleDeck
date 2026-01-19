@@ -705,6 +705,11 @@ func (s *ContainerService) GetContainerFileContent(ctx context.Context, containe
 		return nil, fmt.Errorf("path is a directory")
 	}
 
+	// 限制文件大小为 1MB
+	if header.Size > 1024*1024 {
+		return nil, fmt.Errorf("file is too large to edit (max 1MB)")
+	}
+
 	content, err := io.ReadAll(tr)
 	if err != nil {
 		return nil, fmt.Errorf("read tar content failed: %w", err)

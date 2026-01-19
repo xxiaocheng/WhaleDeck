@@ -102,7 +102,7 @@ func (h *Handler) PruneAll(c *gin.Context) {
 
 // GetDiskUsage 获取 Docker 磁盘使用情况 (docker system df)
 func (h *Handler) GetDiskUsage(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 
 	usage, err := h.OverviewService.GetDiskUsage(ctx)
 	if err != nil {

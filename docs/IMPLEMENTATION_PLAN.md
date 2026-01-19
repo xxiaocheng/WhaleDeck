@@ -5,6 +5,36 @@
 
 ---
 
+## 🚧 当前开发任务: 应用级镜像代理支持
+
+### 目标
+允许用户配置一个"默认"镜像源作为 Docker Hub 的代理/镜像（例如私有 Nexus、Harbor 或加速器），即使在宿主机未配置 Registry Mirror 的情况下，也能通过代理拉取 Docker Hub 镜像，并自动重命名回原始名称。
+
+### 核心逻辑
+1. **Pull 拦截**: 当用户拉取 `docker.io` 镜像（或不带域名的镜像）时，检查是否存在配置为 `IsDefault` 且 URL 不是 `docker.io` 的镜像源。
+2. **地址重写**: 将镜像地址 `nginx:latest` 重写为 `mirror.com/library/nginx:latest`。
+3. **拉取**: 使用重写后的地址和对应镜像源的认证信息执行 Pull。
+4. **重命名 (Retag)**: 拉取成功后，将镜像重命名回原始名称 `nginx:latest`。
+5. **清理**: 删除临时的 `mirror.com` 标签。
+
+### 实施步骤
+
+#### 1. Backend (`backend/service/image.go`)
+- [ ] 修改 `StartAsyncPull`:
+  - 解析镜像引用，检测是否针对 Docker Hub。
+  - 检查 RegistryService 是否有非 Docker Hub 的默认源。
+  - 如果有，构建 Proxy Image Ref。
+  - 执行 Pull (with Auth)。
+  - Pull 成功后，执行 `ImageTag` 恢复原名。
+  - 执行 `ImageRemove` 删除 Proxy Tag。
+- [ ] 修改 `performImageUpdate` (同上逻辑)。
+- [ ] 修改 `getRemoteImageDigest` (检查更新时也需走代理)。
+
+#### 2. Backend (`backend/service/registry.go`)
+- [ ] 确保 `GetDefaultRegistry` 逻辑正确返回用户配置的默认源。
+
+---
+
 ## ✅ 已完成的后端增强
 
 ### 1. 容器资源限制 + 批量操作

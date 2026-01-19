@@ -56,6 +56,8 @@ func main() {
 	registryService := service.NewRegistryService()
 
 	// 初始化处理器层
+	imageService.SetRegistryService(registryService)
+
 	h := handler.NewHandler(
 		imageService,
 		composeService,

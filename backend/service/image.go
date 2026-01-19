@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 type ImageService struct {
 	dockerClient     *DockerClient
 	containerService *ContainerService // 用于重启容器
+	registryService  *RegistryService  // 用于获取镜像源认证信息
 
 	// 异步拉取跟踪
 	pullsMu sync.RWMutex
@@ -63,6 +65,182 @@ func NewImageService(dockerClient *DockerClient) *ImageService {
 // SetContainerService 设置容器服务（解决循环依赖）
 func (s *ImageService) SetContainerService(containerService *ContainerService) {
 	s.containerService = containerService
+}
+
+// SetRegistryService 设置镜像源服务
+func (s *ImageService) SetRegistryService(registryService *RegistryService) {
+	s.registryService = registryService
+}
+
+// getAuthConfigObject 获取镜像源认证信息对象
+func (s *ImageService) getAuthConfigObject(imageRef string) (registry.AuthConfig, error) {
+	if s.registryService == nil {
+		return registry.AuthConfig{}, nil
+	}
+
+	// 1. 获取所有镜像源
+	registries, err := s.registryService.ListRegistries()
+	if err != nil {
+		return registry.AuthConfig{}, err
+	}
+
+	// 2. 解析镜像域名
+	// standard: library/alpine:latest -> docker.io/library/alpine:latest
+	// private: registry.example.com/project/image:tag -> registry.example.com
+	var domain string
+	parts := strings.Split(imageRef, "/")
+	if len(parts) > 0 && (strings.Contains(parts[0], ".") || strings.Contains(parts[0], ":")) {
+		domain = parts[0]
+	} else {
+		domain = "docker.io" // simplified logic for default docker hub
+		// For proper matching we might need more complex logic, but usually users configure "https://registry-1.docker.io" or similar
+	}
+
+	// 3. 查找匹配的镜像源
+	for _, reg := range registries {
+		// 检查 URL 是否包含域名，或者名称匹配
+		// 这里的匹配逻辑可能需要根据实际配置的 URL 格式调整
+		if strings.Contains(reg.URL, domain) || (domain == "docker.io" && reg.ID == "1") { // ID 1 is default Docker Hub
+			if reg.Username != "" {
+				return registry.AuthConfig{
+					Username:      reg.Username,
+					Password:      reg.Password,
+					ServerAddress: reg.URL,
+				}, nil
+			}
+		}
+	}
+
+	// 如果没有找到特定的，尝试使用默认源（如果是 docker.io 或者没有显式域名的）
+	if domain == "docker.io" {
+		def := s.registryService.GetDefaultRegistry()
+		if def.Username != "" {
+			return registry.AuthConfig{
+				Username:      def.Username,
+				Password:      def.Password,
+				ServerAddress: def.URL,
+			}, nil
+		}
+	}
+
+	return registry.AuthConfig{}, nil
+}
+
+// getAuthConfig 获取 Base64 编码的认证头
+func (s *ImageService) getAuthConfig(imageRef string) (string, error) {
+	authConfig, err := s.getAuthConfigObject(imageRef)
+	if err != nil {
+		return "", err
+	}
+	
+	if authConfig.Username == "" {
+		return "", nil
+	}
+
+	encodedJSON, err := json.Marshal(authConfig)
+	if err != nil {
+		return "", err
+	}
+	return base64.URLEncoding.EncodeToString(encodedJSON), nil
+}
+
+// isDockerHubImage 检测镜像是否来自 Docker Hub
+func (s *ImageService) isDockerHubImage(imageRef string) bool {
+	// 解析镜像引用
+	// 没有域名或显式 docker.io 都被视为 Docker Hub
+	parts := strings.Split(imageRef, "/")
+	if len(parts) == 1 {
+		// 例如 "nginx:latest" - 没有 /, 是官方镜像
+		return true
+	}
+	firstPart := parts[0]
+	// 如果第一部分包含 . 或 :, 则是私有仓库地址
+	if strings.Contains(firstPart, ".") || strings.Contains(firstPart, ":") {
+		// 检查是否是 docker.io 或 registry-1.docker.io
+		return firstPart == "docker.io" || firstPart == "registry-1.docker.io" || firstPart == "index.docker.io"
+	}
+	// 例如 "library/nginx" - 没有显式域名，视为 Docker Hub
+	return true
+}
+
+// getMirrorRegistry 获取配置的镜像代理源 (如果有)
+// 返回 (mirrorURL, hasMirror)
+func (s *ImageService) getMirrorRegistry() (model.Registry, bool) {
+	if s.registryService == nil {
+		return model.Registry{}, false
+	}
+	
+	defaultReg := s.registryService.GetDefaultRegistry()
+	
+	// 检查默认源是否是一个代理（URL 不是 docker.io 相关）
+	if defaultReg.URL == "" {
+		return model.Registry{}, false
+	}
+	
+	// 如果默认源的 URL 不包含 docker.io，则认为它是一个代理
+	if !strings.Contains(defaultReg.URL, "docker.io") && 
+	   !strings.Contains(defaultReg.URL, "registry-1.docker.io") {
+		return defaultReg, true
+	}
+	
+	return model.Registry{}, false
+}
+
+// rewriteImageRefForMirror 将 Docker Hub 镜像引用重写为使用镜像代理
+// 例如: nginx:latest -> mirror.com/library/nginx:latest
+// 例如: bitnami/redis:latest -> mirror.com/bitnami/redis:latest
+func (s *ImageService) rewriteImageRefForMirror(imageRef string, mirrorURL string) string {
+	// 从 URL 提取主机名 (移除 https:// 等前缀)
+	mirrorHost := mirrorURL
+	mirrorHost = strings.TrimPrefix(mirrorHost, "https://")
+	mirrorHost = strings.TrimPrefix(mirrorHost, "http://")
+	mirrorHost = strings.TrimSuffix(mirrorHost, "/")
+	
+	// 解析原始镜像引用
+	// 可能的格式:
+	// - nginx:latest (官方镜像)
+	// - library/nginx:latest
+	// - bitnami/redis:latest
+	// - docker.io/library/nginx:latest
+	// - docker.io/bitnami/redis:latest
+	
+	ref := imageRef
+	
+	// 移除 docker.io 前缀
+	ref = strings.TrimPrefix(ref, "docker.io/")
+	ref = strings.TrimPrefix(ref, "registry-1.docker.io/")
+	ref = strings.TrimPrefix(ref, "index.docker.io/")
+	
+	// 如果是单个名称 (官方镜像)，添加 library/ 前缀
+	if !strings.Contains(ref, "/") {
+		// nginx:latest -> library/nginx:latest
+		ref = "library/" + ref
+	}
+	
+	// 组合镜像代理地址
+	return mirrorHost + "/" + ref
+}
+
+// normalizeImageRef 规范化镜像引用 (用于 Retag 后的目标名称)
+// 确保结果是用户期望看到的名称
+func (s *ImageService) normalizeImageRef(imageRef string) string {
+	// 移除显式的 docker.io 前缀
+	ref := imageRef
+	ref = strings.TrimPrefix(ref, "docker.io/")
+	ref = strings.TrimPrefix(ref, "registry-1.docker.io/")
+	ref = strings.TrimPrefix(ref, "index.docker.io/")
+	
+	// 移除 library/ 前缀 (官方镜像)
+	if strings.HasPrefix(ref, "library/") {
+		ref = strings.TrimPrefix(ref, "library/")
+	}
+	
+	// 确保有 tag
+	if !strings.Contains(ref, ":") {
+		ref = ref + ":latest"
+	}
+	
+	return ref
 }
 
 // ImagePullTask 表示一个异步镜像拉取任务， 在拉取镜像时使用
@@ -407,9 +585,13 @@ func (s *ImageService) UpdateImage(ctx context.Context, imageID string, req mode
 func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 	// 创建任务
 	pullID := TaskIDPrefix + utils.NewUUID()
+	
+	// 规范化原始镜像引用 (用户期望看到的名称)
+	originalRef := s.normalizeImageRef(imageRef)
+	
 	task := &ImagePullTask{
 		ID:        pullID,
-		Image:     imageRef,
+		Image:     originalRef, // 使用规范化后的名称
 		Status:    PullingStatus,
 		StartedAt: time.Now(),
 		UpdatedAt: time.Now(),
@@ -422,7 +604,27 @@ func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 	go func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		rc, err := s.dockerClient.ImagePull(ctx, imageRef, image.PullOptions{})
+
+		// 检查是否需要使用镜像代理
+		actualPullRef := imageRef
+		useMirror := false
+		var mirrorReg model.Registry
+		
+		if s.isDockerHubImage(imageRef) {
+			mirrorReg, useMirror = s.getMirrorRegistry()
+			if useMirror {
+				actualPullRef = s.rewriteImageRefForMirror(imageRef, mirrorReg.URL)
+				utils.Logger.Infof("Using mirror for pull: %s -> %s", imageRef, actualPullRef)
+			}
+		}
+
+		opts := image.PullOptions{}
+		authStr, err := s.getAuthConfig(actualPullRef)
+		if err == nil && authStr != "" {
+			opts.RegistryAuth = authStr
+		}
+
+		rc, err := s.dockerClient.ImagePull(ctx, actualPullRef, opts)
 		if err != nil {
 			s.updateTaskFailed(pullID, err.Error())
 			return
@@ -451,6 +653,29 @@ func (s *ImageService) StartAsyncPull(imageRef string) (string, error) {
 					s.updateTaskFailed(pullID, msg)
 					return
 				}
+			}
+		}
+
+		// 如果使用了镜像代理，需要 Retag 回原始名称
+		if useMirror {
+			utils.Logger.Infof("Retagging mirrored image: %s -> %s", actualPullRef, originalRef)
+			
+			// Tag 镜像为原始名称
+			err = s.dockerClient.ImageTag(ctx, actualPullRef, originalRef)
+			if err != nil {
+				utils.Logger.Errorf("Failed to retag image: %v", err)
+				s.updateTaskFailed(pullID, fmt.Sprintf("镜像拉取成功但重命名失败: %v", err))
+				return
+			}
+			
+			// 删除带有镜像代理前缀的标签
+			_, err = s.dockerClient.ImageRemove(ctx, actualPullRef, image.RemoveOptions{
+				Force:         false,
+				PruneChildren: false, // 不删除子层，因为 retag 后它们被共享
+			})
+			if err != nil {
+				// 这个错误不影响主流程，只记录日志
+				utils.Logger.Warnf("Failed to remove mirror tag %s: %v", actualPullRef, err)
 			}
 		}
 
@@ -669,11 +894,22 @@ func (s *ImageService) getRemoteImageDigest(ctx context.Context, imageName, tag 
 	// 构建完整的镜像引用
 	imageRef := fmt.Sprintf("%s:%s", imageName, tag)
 
+	// 检查是否需要使用镜像代理
+	actualRef := imageRef
+	if s.isDockerHubImage(imageRef) {
+		mirrorReg, hasMirror := s.getMirrorRegistry()
+		if hasMirror {
+			actualRef = s.rewriteImageRefForMirror(imageRef, mirrorReg.URL)
+		}
+	}
+
+	authStr, _ := s.getAuthConfig(actualRef)
+
 	// 尝试获取远程镜像的分发信息
-	distribution, err := s.dockerClient.DistributionInspect(ctx, imageRef, "")
+	distribution, err := s.dockerClient.DistributionInspect(ctx, actualRef, authStr)
 	if err != nil {
 		// 如果 DistributionInspect 失败，尝试通过 ImagePull 的方式检查
-		return s.getDigestViaPull(ctx, imageRef)
+		return s.getDigestViaPull(ctx, imageRef) // 传递原始 imageRef，内部会处理代理
 	}
 
 	return string(distribution.Descriptor.Digest), nil
@@ -685,8 +921,23 @@ func (s *ImageService) getDigestViaPull(ctx context.Context, imageRef string) (s
 	pullCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
+	// 检查是否需要使用镜像代理
+	actualRef := imageRef
+	if s.isDockerHubImage(imageRef) {
+		mirrorReg, hasMirror := s.getMirrorRegistry()
+		if hasMirror {
+			actualRef = s.rewriteImageRefForMirror(imageRef, mirrorReg.URL)
+		}
+	}
+
 	// 尝试拉取镜像的 manifest 信息（不实际下载）
-	reader, err := s.dockerClient.ImagePull(pullCtx, imageRef, image.PullOptions{})
+	opts := image.PullOptions{}
+	authStr, err := s.getAuthConfig(actualRef)
+	if err == nil && authStr != "" {
+		opts.RegistryAuth = authStr
+	}
+
+	reader, err := s.dockerClient.ImagePull(pullCtx, actualRef, opts)
 	if err != nil {
 		// 如果拉取也失败，返回一个基于镜像名称和时间的伪 digest
 		// 这样至少可以检测到镜像的存在性变化
@@ -846,9 +1097,28 @@ func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
 	// 更新任务状态
 	s.updateTaskStatus(taskID, UpdatingStatus, "正在拉取最新镜像", 10)
 
+	// 检查是否需要使用镜像代理
+	originalRef := s.normalizeImageRef(task.RepoTag)
+	actualPullRef := task.RepoTag
+	useMirror := false
+	
+	if s.isDockerHubImage(task.RepoTag) {
+		mirrorReg, hasMirror := s.getMirrorRegistry()
+		if hasMirror {
+			actualPullRef = s.rewriteImageRefForMirror(task.RepoTag, mirrorReg.URL)
+			useMirror = true
+			utils.Logger.Infof("Using mirror for update: %s -> %s", task.RepoTag, actualPullRef)
+		}
+	}
+
 	// 拉取最新镜像
 	options := image.PullOptions{}
-	reader, err := s.dockerClient.ImagePull(ctx, task.RepoTag, options)
+	authStr, err := s.getAuthConfig(actualPullRef)
+	if err == nil && authStr != "" {
+		options.RegistryAuth = authStr
+	}
+
+	reader, err := s.dockerClient.ImagePull(ctx, actualPullRef, options)
 	if err != nil {
 		s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("拉取镜像失败: %v", err), 0)
 		return
@@ -884,10 +1154,28 @@ func (s *ImageService) performImageUpdate(ctx context.Context, taskID string) {
 		}
 	}
 
+	// 如果使用了镜像代理，需要 Retag 回原始名称
+	if useMirror {
+		utils.Logger.Infof("Retagging mirrored image: %s -> %s", actualPullRef, originalRef)
+		
+		err = s.dockerClient.ImageTag(ctx, actualPullRef, originalRef)
+		if err != nil {
+			utils.Logger.Errorf("Failed to retag image: %v", err)
+			s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("镜像拉取成功但重命名失败: %v", err), 85)
+			return
+		}
+		
+		// 删除带有镜像代理前缀的标签
+		_, _ = s.dockerClient.ImageRemove(ctx, actualPullRef, image.RemoveOptions{
+			Force:         false,
+			PruneChildren: false,
+		})
+	}
+
 	s.updateTaskStatus(taskID, UpdatingStatus, "镜像拉取完成", 90)
 
 	// 重建容器 (Recreate)
-	err = s.recreateContainersUsingImage(ctx, task.ImageID, task.RepoTag)
+	err = s.recreateContainersUsingImage(ctx, task.ImageID, originalRef)
 	if err != nil {
 		s.updateTaskStatus(taskID, FailedStatus, fmt.Sprintf("重建容器失败: %v", err), 90)
 		return
