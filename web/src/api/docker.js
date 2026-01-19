@@ -315,3 +315,43 @@ export const pruneContainers = () => {
 export const pruneNetworks = () => {
   return api.post('/system/prune/networks')
 }
+
+// 容器文件管理 API
+export const getContainerFiles = (id, path = '/') => {
+  return api.get(`/containers/${id}/files`, { params: { path } })
+}
+
+export const getContainerFileContent = (id, path) => {
+  return api.get(`/containers/${id}/files/content`, { params: { path } })
+}
+
+export const saveContainerFileContent = (id, path, content) => {
+  return api.put(`/containers/${id}/files/content`, { path, content })
+}
+
+export const uploadContainerFile = (id, path, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  return api.post(`/containers/${id}/files/upload`, formData, {
+    params: { path },
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+}
+
+export const createContainerDir = (id, path) => {
+  return api.post(`/containers/${id}/files/mkdir`, { path })
+}
+
+export const renameContainerFile = (id, oldPath, newPath) => {
+  return api.post(`/containers/${id}/files/rename`, { oldPath, newPath })
+}
+
+export const deleteContainerFile = (id, path) => {
+  return api.delete(`/containers/${id}/files`, { params: { path } })
+}
+
+export const getDownloadContainerFileUrl = (id, path) => {
+  return `/api/v1/containers/${id}/files/download?path=${encodeURIComponent(path)}`
+}

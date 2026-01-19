@@ -6,6 +6,15 @@ import (
 	"github.com/docker/docker/api/types/container"
 )
 
+// FileInfo 文件信息结构体
+type FileInfo struct {
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Mode    string    `json:"mode"` // drwxr-xr-x
+	ModTime time.Time `json:"modTime"`
+	IsDir   bool      `json:"isDir"`
+}
+
 // PortMapping 端口映射结构体
 type PortMapping struct {
 	HostIP        string `json:"hostIp"`

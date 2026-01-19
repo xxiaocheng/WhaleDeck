@@ -107,7 +107,8 @@ export default {
     noVolumes: '无数据卷挂载',
     loadingDetails: '加载容器详情中...',
     noContainerSelected: '未选择容器',
-    alreadyConnected: '终端已连接'
+    alreadyConnected: '终端已连接',
+    files: '文件'
   },
   image: {
     pull: '拉取镜像',

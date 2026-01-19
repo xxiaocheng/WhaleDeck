@@ -280,7 +280,7 @@
     </el-dialog>
 
     <!-- 容器详情对话框 -->
-    <el-dialog v-model="showDetailsDialog" :title="$t('container.details') + ' - ' + (selectedContainer?.name || '')" width="800px"
+    <el-dialog v-model="showDetailsDialog" :title="$t('container.details') + ' - ' + (selectedContainer?.name || '')" width="90vw" style="max-width: 1200px;"
       @close="cleanupOnClose">
       <el-tabs v-model="activeDetailsTab">
         <el-tab-pane :label="$t('common.info')" name="info">
@@ -466,6 +466,14 @@
             />
         </el-tab-pane>
 
+        <el-tab-pane :label="$t('container.files')" name="files">
+           <FileBrowser 
+              v-if="activeDetailsTab === 'files' && selectedContainer" 
+              :container-id="selectedContainer.id" 
+              style="height: 60vh; max-height: 600px; min-height: 400px;"
+           />
+        </el-tab-pane>
+
         <el-tab-pane :label="$t('container.stats')" name="stats">
           <div class="stats-container" v-show="activeDetailsTab === 'stats'">
             <el-row :gutter="20">
@@ -550,10 +558,15 @@ import {
   getImageInspect
 } from '../api/docker.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, RefreshCw, Play, Square, RotateCw, Trash2, Plug, X, Trash, CirclePlay, CirclePause, MoreHorizontal, TerminalSquare, FileText, Search } from 'lucide-vue-next'
 import LogViewer from '@/components/LogViewer.vue'
+import FileBrowser from '@/components/FileBrowser.vue'
 import { useLogStream } from '@/composables/useLogStream.js'
 import { t as $t } from '@/utils/i18n'
+import { 
+  Play, Square, RotateCw, Trash2, MoreHorizontal, 
+  Search, RefreshCw, X, Loader2, Maximize2, Move,
+  Trash, Plug, TerminalSquare, FileText
+} from 'lucide-vue-next'
 
 const dockerStore = useDockerStore()
 
@@ -939,7 +952,7 @@ const showContainerDetails = async (container) => {
   }
 
   // 加载日志
-  await refreshLogs()
+  await fetchLogs()
 
   // 加载统计信息
   await refreshStats()

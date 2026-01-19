@@ -43,6 +43,16 @@ func SetupRoutes(h *handler.Handler, r *gin.Engine) {
 		containers.GET("/:id/stats", h.GetContainerStats)
 		containers.GET("/:id/terminal", h.HandleTerminal)
 
+		// 文件管理 API
+		containers.GET("/:id/files", h.ListFiles)
+		containers.GET("/:id/files/content", h.GetFileContent)
+		containers.PUT("/:id/files/content", h.SaveFileContent)
+		containers.GET("/:id/files/download", h.DownloadFile)
+		containers.POST("/:id/files/upload", h.UploadFile)
+		containers.DELETE("/:id/files", h.DeleteFile)
+		containers.POST("/:id/files/mkdir", h.CreateDirectory)
+		containers.POST("/:id/files/rename", h.RenameFile)
+
 		// 批量操作
 		containers.POST("/batch/start", h.BatchStartContainers)
 		containers.POST("/batch/stop", h.BatchStopContainers)

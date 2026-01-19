@@ -1,10 +1,13 @@
 package service
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -304,10 +307,10 @@ func (s *ContainerService) RecreateContainer(ctx context.Context, containerID st
 	if err := s.dockerClient.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		// 启动失败，执行回滚
 		utils.Logger.Errorf("Start new container %s failed: %v", created.ID, err)
-		
+
 		// 删除刚刚创建的失败容器
 		_ = s.dockerClient.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
-		
+
 		// 恢复旧容器
 		if restoreErr := restoreOld(); restoreErr != nil {
 			return fmt.Errorf("start failed: %v; ROLLBACK FAILED: %v", err, restoreErr)
@@ -565,4 +568,270 @@ func (s *ContainerService) NetworkRates(prev, curr *container.StatsResponse, dt 
 // PruneContainers 清理已停止的容器
 func (s *ContainerService) PruneContainers(ctx context.Context) (container.PruneReport, error) {
 	return s.dockerClient.ContainersPrune(ctx, filters.Args{})
+}
+
+// ListContainerFiles 列出容器内文件列表
+func (s *ContainerService) ListContainerFiles(ctx context.Context, containerID string, path string) ([]model.FileInfo, error) {
+	if path == "" {
+		path = "/"
+	}
+
+	// 1. 创建 exec 实例
+	// 使用 ls -AlF，并通过 TERM=dumb 避免颜色代码
+	// -A: 显示隐藏文件（不含 . 和 ..）
+	// -l: 详细信息
+	// -F: 类型标识
+	cmd := []string{"ls", "-AlF", path}
+	execConfig := container.ExecOptions{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+		Tty:          true, // 使用 Tty 以简化流解析
+		Env:          []string{"TERM=dumb"},
+	}
+
+	execIDResp, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
+	if err != nil {
+		return nil, fmt.Errorf("create exec failed: %w", err)
+	}
+
+	// 2. 启动并读取输出
+	resp, err := s.dockerClient.ContainerExecAttach(ctx, execIDResp.ID, container.ExecStartOptions{Tty: true})
+	if err != nil {
+		return nil, fmt.Errorf("exec attach failed: %w", err)
+	}
+	defer resp.Close()
+
+	outputBytes, err := io.ReadAll(resp.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("read exec output failed: %w", err)
+	}
+	output := string(outputBytes)
+
+	// 检查 ExitCode
+	inspect, err := s.dockerClient.ContainerExecInspect(ctx, execIDResp.ID)
+	if err == nil && inspect.ExitCode != 0 {
+		return nil, fmt.Errorf("ls failed: %s", output)
+	}
+
+	// 3. 解析输出
+	return parseLsOutput(output)
+}
+
+func parseLsOutput(output string) ([]model.FileInfo, error) {
+	var files []model.FileInfo
+	lines := strings.Split(output, "\n")
+	now := time.Now()
+	currentYear := now.Year()
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "total ") {
+			continue
+		}
+
+		// 典型格式:
+		// drwxr-xr-x    2 root     root          4096 Jan 18 10:00 directory/
+		// -rw-r--r--    1 root     root          1234 Jan 18  2023 file.txt
+		fields := strings.Fields(line)
+		if len(fields) < 9 {
+			continue
+		}
+
+		// 解析权限 (Index 0)
+		perms := fields[0]
+		isDir := perms[0] == 'd'
+
+		// 解析大小 (Index 4)
+		size, _ := strconv.ParseInt(fields[4], 10, 64)
+
+		// 解析时间 (Index 5, 6, 7)
+		month := fields[5]
+		day := fields[6]
+		timeOrYear := fields[7]
+
+		var modTime time.Time
+		// 尝试解析 "Jan 2 15:04" (当前年份)
+		t, err := time.Parse("Jan 2 15:04", fmt.Sprintf("%s %s %s", month, day, timeOrYear))
+		if err == nil {
+			modTime = t.AddDate(currentYear, 0, 0)
+			if modTime.After(now.Add(24 * time.Hour)) {
+				modTime = modTime.AddDate(-1, 0, 0)
+			}
+		} else {
+			// 尝试解析 "Jan 2 2006" (往年)
+			t, err := time.Parse("Jan 2 2006", fmt.Sprintf("%s %s %s", month, day, timeOrYear))
+			if err == nil {
+				modTime = t
+			}
+		}
+
+		// 解析文件名 (Index 8+)
+		name := strings.Join(fields[8:], " ")
+
+		// 去除 -F 添加的后缀
+		if isDir && strings.HasSuffix(name, "/") {
+			name = name[:len(name)-1]
+		} else if strings.HasSuffix(name, "*") || strings.HasSuffix(name, "@") || strings.HasSuffix(name, "=") || strings.HasSuffix(name, "|") {
+			name = name[:len(name)-1]
+		}
+
+		files = append(files, model.FileInfo{
+			Name:    name,
+			Size:    size,
+			Mode:    perms,
+			ModTime: modTime,
+			IsDir:   isDir,
+		})
+	}
+	return files, nil
+}
+
+// GetContainerFileContent 获取文件内容
+func (s *ContainerService) GetContainerFileContent(ctx context.Context, containerID string, path string) ([]byte, error) {
+	reader, _, err := s.dockerClient.CopyFromContainer(ctx, containerID, path)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+
+	tr := tar.NewReader(reader)
+	header, err := tr.Next()
+	if err != nil {
+		return nil, fmt.Errorf("read tar header failed: %w", err)
+	}
+
+	if header.Typeflag == tar.TypeDir {
+		return nil, fmt.Errorf("path is a directory")
+	}
+
+	content, err := io.ReadAll(tr)
+	if err != nil {
+		return nil, fmt.Errorf("read tar content failed: %w", err)
+	}
+
+	return content, nil
+}
+
+// UploadFileToContainer 上传文件到容器
+func (s *ContainerService) UploadFileToContainer(ctx context.Context, containerID string, path string, content []byte) error {
+	dir := filepath.Dir(path)
+	filename := filepath.Base(path)
+
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+
+	header := &tar.Header{
+		Name:    filename,
+		Size:    int64(len(content)),
+		Mode:    0644,
+		ModTime: time.Now(),
+	}
+
+	if err := tw.WriteHeader(header); err != nil {
+		return fmt.Errorf("tar write header failed: %w", err)
+	}
+
+	if _, err := tw.Write(content); err != nil {
+		return fmt.Errorf("tar write content failed: %w", err)
+	}
+
+	if err := tw.Close(); err != nil {
+		return fmt.Errorf("tar close failed: %w", err)
+	}
+
+	return s.dockerClient.CopyToContainer(ctx, containerID, dir, &buf, container.CopyToContainerOptions{
+		AllowOverwriteDirWithFile: true,
+	})
+}
+
+// CreateContainerDir 创建目录
+func (s *ContainerService) CreateContainerDir(ctx context.Context, containerID string, path string) error {
+	cmd := []string{"mkdir", "-p", path}
+	execConfig := container.ExecOptions{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+	}
+
+	execIDResp, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
+	if err != nil {
+		return fmt.Errorf("create exec failed: %w", err)
+	}
+
+	resp, err := s.dockerClient.ContainerExecAttach(ctx, execIDResp.ID, container.ExecStartOptions{})
+	if err != nil {
+		return fmt.Errorf("exec attach failed: %w", err)
+	}
+	defer resp.Close()
+
+	// Wait for completion
+	inspect, err := s.dockerClient.ContainerExecInspect(ctx, execIDResp.ID)
+	// We might need to wait loop or read stream till EOF to ensure it finished?
+	// ContainerExecAttach stream read is necessary to wait for process exit usually.
+	_, _ = io.ReadAll(resp.Reader) // Drain output
+
+	inspect, err = s.dockerClient.ContainerExecInspect(ctx, execIDResp.ID)
+	if err == nil && inspect.ExitCode != 0 {
+		return fmt.Errorf("mkdir failed with exit code %d", inspect.ExitCode)
+	}
+	return nil
+}
+
+// DeleteContainerFile 删除文件或目录
+func (s *ContainerService) DeleteContainerFile(ctx context.Context, containerID string, path string) error {
+	cmd := []string{"rm", "-rf", path}
+	execConfig := container.ExecOptions{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+	}
+
+	execIDResp, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
+	if err != nil {
+		return fmt.Errorf("create exec failed: %w", err)
+	}
+
+	resp, err := s.dockerClient.ContainerExecAttach(ctx, execIDResp.ID, container.ExecStartOptions{})
+	if err != nil {
+		return fmt.Errorf("exec attach failed: %w", err)
+	}
+	defer resp.Close()
+
+	_, _ = io.ReadAll(resp.Reader)
+
+	inspect, err := s.dockerClient.ContainerExecInspect(ctx, execIDResp.ID)
+	if err == nil && inspect.ExitCode != 0 {
+		return fmt.Errorf("rm failed with exit code %d", inspect.ExitCode)
+	}
+	return nil
+}
+
+// RenameContainerFile 重命名文件或目录
+func (s *ContainerService) RenameContainerFile(ctx context.Context, containerID string, oldPath string, newPath string) error {
+	cmd := []string{"mv", oldPath, newPath}
+	execConfig := container.ExecOptions{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+	}
+
+	execIDResp, err := s.dockerClient.ContainerExecCreate(ctx, containerID, execConfig)
+	if err != nil {
+		return fmt.Errorf("create exec failed: %w", err)
+	}
+
+	resp, err := s.dockerClient.ContainerExecAttach(ctx, execIDResp.ID, container.ExecStartOptions{})
+	if err != nil {
+		return fmt.Errorf("exec attach failed: %w", err)
+	}
+	defer resp.Close()
+
+	_, _ = io.ReadAll(resp.Reader)
+
+	inspect, err := s.dockerClient.ContainerExecInspect(ctx, execIDResp.ID)
+	if err == nil && inspect.ExitCode != 0 {
+		return fmt.Errorf("mv failed with exit code %d", inspect.ExitCode)
+	}
+	return nil
 }
